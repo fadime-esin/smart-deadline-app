@@ -191,27 +191,6 @@ export async function cancelReminders(notificationIds: readonly string[]): Promi
   }
 }
 
-/**
- * Sends a test notification a few seconds from now, so the user can check
- * that reminders reach them. Returns false if notifications are not allowed.
- */
-export async function sendTestNotification(delaySeconds = 5): Promise<boolean> {
-  const Notifications = await loadNotifications();
-  if (!Notifications) return false;
-  if (!(await ensureNotificationPermission())) return false;
-
-  const { t } = i18nFor();
-  await Notifications.scheduleNotificationAsync({
-    content: { title: t("notify.test.title"), body: t("notify.test.body"), sound: true },
-    trigger: {
-      type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
-      seconds: delaySeconds,
-      channelId: CHANNEL_ID,
-    },
-  });
-  return true;
-}
-
 /** What a tapped notification refers to: a task, and whether it was a focus session's notification. */
 export interface ReminderTap {
   taskId: number;

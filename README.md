@@ -11,7 +11,7 @@
 ![React Native](https://img.shields.io/badge/React%20Native-0.88-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6?logo=typescript&logoColor=white)
 ![SQLite](https://img.shields.io/badge/SQLite-local-003B57?logo=sqlite&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-78%20passing-2EA44F)
+![Tests](https://img.shields.io/badge/tests-86%20passing-2EA44F)
 ![Languages](https://img.shields.io/badge/languages-English%20%7C%20T%C3%BCrk%C3%A7e-blue)
 
 [Features](#features) · [How it works](#how-it-works) · [Tech stack](#tech-stack) · [Getting started](#getting-started) · [Project structure](#project-structure)
@@ -77,7 +77,7 @@ The load ratio $R = W_r / T_a$ sets each task's urgency level:
 |---|---|---|
 | ⚠ **Overdue** | deadline passed | Shown at the top, ready to complete, reschedule or delete |
 | ‼ **Critical** | $R \ge 1$ | The work only fits if you start now |
-| ▲ **At Risk** | $0.5 \le R < 1$ | The work needs at least half of the time left |
+| ! **At Risk** | $0.5 \le R < 1$ | The work needs at least half of the time left |
 | ● **Normal** | $R < 0.5$ | On track |
 
 **Daily plan.** Each day's working hours are assigned to the task with the nearest deadline first
@@ -139,7 +139,7 @@ link and a QR code for the `.apk` file.
 
 ### Run the tests
 
-Double-click **`run-tests.bat`** to run the 78 automated unit tests of the priority engine, the planner,
+Double-click **`run-tests.bat`** to run the 86 automated unit tests of the priority engine, the planner,
 the reminder timing, the calendar logic, the focus timer, the study streak, the formatting and the
 translations.
 

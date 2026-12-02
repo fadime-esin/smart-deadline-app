@@ -116,7 +116,7 @@ export const tr: Record<keyof typeof en, string> = {
   "settings.margin.option.a11y": "{percent} ek süre",
   "settings.margin.example": "Örnek: 10 sa tahmin ettiğin bir görev {hours} olarak planlanır.",
   "settings.reminders": "Hatırlatmalar",
-  "settings.reminders.help": "Görev kritik olunca ‼, riskli olunca ▲ ve teslimden 1 saat önce.",
+  "settings.reminders.help": "Görev riskli (!) ya da kritik (‼) olunca ve bir görev için seçtiğin zamanlarda.",
   "settings.reminders.granted": "Hatırlatmalar açık.",
   "settings.reminders.undetermined": "Hatırlatmalara henüz izin verilmedi.",
   "settings.reminders.denied": "Bu uygulamanın bildirimleri telefon ayarlarında engellenmiş.",
@@ -147,23 +147,13 @@ export const tr: Record<keyof typeof en, string> = {
   "settings.saved": "Kaydedildi",
   "settings.error": "Kaydedilemedi",
 
-  // GEÇİCİ (yalnızca test için): Ayarlar'daki test bildirimi düğmeleri
-  "settings.test.title": "Test (geçici)",
-  "settings.test.now": "5 saniye sonra test et",
-  "settings.test.minute": "1 dakika sonra test et",
-  "settings.test.sent.now": "Test bildirimi yaklaşık 5 saniye içinde gelecek.",
-  "settings.test.sent.minute": "Test bildirimi yaklaşık 1 dakika içinde gelecek. Şimdi uygulamayı kapatabilirsin.",
-  "settings.test.failed": "Test gönderilemedi: bildirimlere izin verilmemiş veya burada kullanılamıyor.",
-  "notify.test.title": "✓ Test bildirimi",
-  "notify.test.body": "Hatırlatmalar bu telefonda çalışıyor.",
-
   // Hatırlatma bildirimleri
   "notify.channel": "Teslim hatırlatmaları",
   "notify.urgentPrefix": "⚡",
   "notify.critical.title": "‼ Kritik: {title}",
   "notify.critical.body":
     "Şimdi başla: yaklaşık {work} iş kaldı ve teslim tarihine ({deadline}) kadar elindeki çalışma süresinin tamamı bu kadar.",
-  "notify.atRisk.title": "▲ Riskli: {title}",
+  "notify.atRisk.title": "! Riskli: {title}",
   "notify.atRisk.body":
     "Yaklaşık {work} iş, teslim tarihine ({deadline}) kadar olan çalışma sürenin yarısını gerektiriyor. Bugünün planına bak.",
   "notify.custom.title": "⏰ Hatırlatma: {title}",
@@ -259,7 +249,7 @@ export const tr: Record<keyof typeof en, string> = {
   "tour.hero": "Şu an yapman gereken TEK iş burada. Başlat odak sayacını çalıştırır; ··· butonuyla süre ekler, düzenler ya da bitirirsin.",
   "tour.streak": "Çalışma serin: üst üste kaç gün çalıştığın. Alevi söndürmemek için her gün biraz çalış!",
   "tour.days": "Bu haftanın günleri: çalıştığın günler tikle işaretlenir.",
-  "tour.tabs": "Focus, Görevler ve Hafta planı arasında buradan geçersin.",
+  "tour.tabs": "Odak, Görevler ve Hafta planı arasında buradan geçersin.",
   "tour.add": "Görev eklemek için +'ya dokun. Basılı tutarsan her şeyden önce gelen acil bir görev açılır.",
   "tour.filters": "Bütün görevlerin burada, en acil olan en üstte. Kategoriye göre buradan süzebilirsin.",
   "tour.marks": "Görevin yanındaki işaret, işin nasıl gittiğini söyler:",

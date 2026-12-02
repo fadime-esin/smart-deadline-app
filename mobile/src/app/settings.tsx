@@ -29,7 +29,6 @@ import { hapticSelection } from "@/services/haptics";
 import {
   ensureNotificationPermission,
   getNotificationStatus,
-  sendTestNotification,
   type NotificationStatus,
 } from "@/services/notifications";
 import { refreshAllReminders, updateSettings } from "@/services/taskService";
@@ -312,8 +311,6 @@ export default function SettingsScreen() {
               <Button label={t("settings.background.open")} icon="construct-outline" onPress={() => router.push("/reminder-setup")} />
             </View>
           )}
-          {/* TEMPORARY (testing only): remove this component and TestReminderButtons below when no longer needed. */}
-          <TestReminderButtons onDone={() => getNotificationStatus().then(setStatus)} />
         </Card>
 
         <Card icon="map" title={t("settings.tour")}>
@@ -329,45 +326,6 @@ export default function SettingsScreen() {
           />
         </Card>
       </ScrollView>
-    </View>
-  );
-}
-
-/**
- * TEMPORARY (testing only): buttons that send a test notification, so the
- * reminder system can be checked on the phone. To remove: delete this
- * function, its use above, `sendTestNotification` in services/notifications.ts
- * and the "settings.test.*" and "notify.test.*" texts in i18n/en.ts and tr.ts.
- */
-function TestReminderButtons({ onDone }: { onDone: () => void }) {
-  const colors = useColors();
-  const { t } = useI18n();
-  const [message, setMessage] = useState<string | null>(null);
-
-  async function send(seconds: number, sentText: TranslationKey) {
-    hapticSelection();
-    try {
-      const sent = await sendTestNotification(seconds);
-      setMessage(sent ? `✓ ${t(sentText)}` : `✗ ${t("settings.test.failed")}`);
-    } catch (e) {
-      console.warn(e);
-      setMessage(`✗ ${t("settings.test.failed")}`);
-    }
-    onDone();
-  }
-
-  return (
-    <View style={[styles.subBox, { backgroundColor: colors.surfaceRaised }]}>
-      <Text style={[styles.status, { color: colors.text }]}>{t("settings.test.title")}</Text>
-      <View style={styles.chips}>
-        <Chip icon="flask-outline" label={t("settings.test.now")} onPress={() => send(5, "settings.test.sent.now")} />
-        <Chip icon="hourglass-outline" label={t("settings.test.minute")} onPress={() => send(60, "settings.test.sent.minute")} />
-      </View>
-      {message !== null && (
-        <Text style={[styles.help, { color: colors.textMuted }]} accessibilityLiveRegion="polite">
-          {message}
-        </Text>
-      )}
     </View>
   );
 }

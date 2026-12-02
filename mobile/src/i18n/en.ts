@@ -115,7 +115,7 @@ export const en = {
   "settings.margin.option.a11y": "{percent} extra time",
   "settings.margin.example": "Example: a task you estimate at 10 h is planned as {hours}.",
   "settings.reminders": "Reminders",
-  "settings.reminders.help": "‼ when a task becomes critical, ▲ when it is at risk, and 1 hour before the deadline.",
+  "settings.reminders.help": "When a task becomes at risk (!) or critical (‼), and at the times you choose for a task.",
   "settings.reminders.granted": "Reminders are on.",
   "settings.reminders.undetermined": "Reminders are not allowed yet.",
   "settings.reminders.denied": "Notifications are blocked for this app in the phone's settings.",
@@ -146,23 +146,13 @@ export const en = {
   "settings.saved": "Saved",
   "settings.error": "Not saved",
 
-  // TEMPORARY (testing only): test notification buttons in Settings
-  "settings.test.title": "Test (temporary)",
-  "settings.test.now": "Test in 5 seconds",
-  "settings.test.minute": "Test in 1 minute",
-  "settings.test.sent.now": "A test notification will arrive in about 5 seconds.",
-  "settings.test.sent.minute": "A test notification will arrive in about 1 minute. You can close the app now.",
-  "settings.test.failed": "The test could not be sent: notifications are not allowed or not available here.",
-  "notify.test.title": "✓ Test notification",
-  "notify.test.body": "Reminders work on this phone.",
-
   // Reminder notifications
   "notify.channel": "Deadline reminders",
   "notify.urgentPrefix": "⚡",
   "notify.critical.title": "‼ Critical: {title}",
   "notify.critical.body":
     "Start now: about {work} of work is left, and that is all the working time you have before the deadline ({deadline}).",
-  "notify.atRisk.title": "▲ At risk: {title}",
+  "notify.atRisk.title": "! At risk: {title}",
   "notify.atRisk.body":
     "About {work} of work now needs half of your working time before the deadline ({deadline}). Check today's plan.",
   "notify.custom.title": "⏰ Reminder: {title}",
