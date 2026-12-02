@@ -11,7 +11,7 @@
 ![React Native](https://img.shields.io/badge/React%20Native-0.88-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6?logo=typescript&logoColor=white)
 ![SQLite](https://img.shields.io/badge/SQLite-local-003B57?logo=sqlite&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-63%20passing-2EA44F)
+![Tests](https://img.shields.io/badge/tests-78%20passing-2EA44F)
 ![Languages](https://img.shields.io/badge/languages-English%20%7C%20T%C3%BCrk%C3%A7e-blue)
 
 [Features](#features) · [How it works](#how-it-works) · [Tech stack](#tech-stack) · [Getting started](#getting-started) · [Project structure](#project-structure)
@@ -40,17 +40,21 @@ personal data ever leaves the device.
 | Feature | What it does |
 |---|---|
 | **Dynamic priority score** | Ranks tasks by remaining work, category importance and the working time left before each deadline. |
-| **Today's plan** | Shows which tasks to work on today and for how long, using the Earliest Deadline First rule. |
+| **One thing now** | The home screen shows the single task to work on now, with a ring for today's planned hours and one Start button. |
+| **Focus timer** | Start a study session from any task; the time is logged automatically when you finish, and a notification tells you when today's goal is reached. |
+| **Study streak** | Counts the days in a row you have studied and marks this week's study days. |
+| **Daily plan** | Splits each day's working hours across tasks using the Earliest Deadline First rule. |
 | **Overload warnings** | Detects when the workload cannot be finished in time and suggests which less important work to reduce. |
 | **Urgent tasks** | One tap adds a task that is planned before everything else; the rest of the plan adapts around it. |
-| **Smart reminders** | Notifies you when a task becomes *At Risk*, when it becomes *Critical*, and one hour before its deadline, even when the app is closed. |
+| **Smart reminders** | Notifies you when a task becomes *At Risk* and when it becomes *Critical*, plus any reminders you choose for a task (for example one day before at 20:00), even when the app is closed. |
 | **Progress tracking** | Log the time you spend on a task; remaining work, urgency and the plan update instantly. |
 | **Working hours per weekday** | Set how many hours you can work on each day; nights and days off never count as available time. |
 | **Safety margin** | Optionally plan 10% to 100% extra time for every task to counter optimistic estimates. |
-| **Calendar** | Month view with the number of deadlines per day, the tasks due and the work planned for any day. |
+| **Week plan** | A week strip with deadline flags, the work planned for each day as blocks, and overload advice. |
 | **English and Turkish** | Follows the phone's language or can be switched in the settings at any time. |
-| **School theme** | A notebook page in light mode and a chalkboard in dark mode. |
-| **Accessible by design** | No information is shown by color alone; every urgency level also has a symbol, a word and its own outline. |
+| **Tik, the study owl** | A mascot that reacts to what is happening: pointing at the next task, reading while you focus, cheering after work. |
+| **Light and dark look** | A warm cream page in light mode and a chalkboard in dark mode; follows the phone or can be fixed in the settings. |
+| **Little text, still accessible** | Screens use symbols, rings and numbers instead of long text; no information is shown by colour alone, and screen readers get every detail in words. |
 
 ## How it works
 
@@ -85,10 +89,10 @@ Tasks marked as **urgent** are the one deliberate exception and are always plann
 flowchart LR
     A[Tasks and<br/>working hours] --> B[Priority engine<br/>score + urgency level]
     A --> C[Planner<br/>urgent first, then EDF]
-    B --> D[Today screen<br/>tasks that need attention]
+    B --> D[Focus screen<br/>the one task to do now]
     C --> D
     C --> E[Overload warning]
-    B --> F[Reminders<br/>At Risk · Critical · 1 h before]
+    B --> F[Reminders<br/>At Risk · Critical · your own]
 ```
 
 ## Tech stack
@@ -100,7 +104,7 @@ flowchart LR
 | Navigation | Expo Router (file-based routing, bottom tabs) |
 | Local database | SQLite via `expo-sqlite`, versioned migrations |
 | Reminders | Local notifications via `expo-notifications` |
-| UI | Ionicons, Inter and Patrick Hand typefaces, Reanimated, `expo-haptics` |
+| UI | Ionicons, `react-native-svg`, Lexend typeface, Reanimated, `expo-haptics` |
 | Device integration | `expo-device`, `expo-intent-launcher` |
 | Testing | Jest (`jest-expo`) |
 | Build | EAS Build (installable APK) |
@@ -135,8 +139,9 @@ link and a QR code for the `.apk` file.
 
 ### Run the tests
 
-Double-click **`run-tests.bat`** to run the 63 automated unit tests of the priority engine, the planner,
-the reminder timing, the calendar logic, the formatting and the translations.
+Double-click **`run-tests.bat`** to run the 78 automated unit tests of the priority engine, the planner,
+the reminder timing, the calendar logic, the focus timer, the study streak, the formatting and the
+translations.
 
 <details>
 <summary>Equivalent commands (inside the <code>mobile</code> folder)</summary>
@@ -161,22 +166,25 @@ smart-deadline-app/
 ├── build-apk.bat          # build the installable APK in the cloud
 ├── run-tests.bat          # run the automated tests
 ├── setup-packages.bat     # install missing packages (used by the scripts above)
+├── design/concepts/       # design concept images of the "Focus + Tik" look
 └── mobile/
     ├── app.json           # app name, icon, Android package, plugins
     ├── eas.json           # APK build settings
-    ├── assets/            # app icon and splash image
+    ├── assets/            # app icon, splash image and the poses of Tik the owl
     └── src/
         ├── app/           # screens (file-based routing)
-        │   ├── (tabs)/    # Today, Tasks, Calendar, Settings
-        │   ├── task/      # new task, urgent task, edit task
+        │   ├── (tabs)/    # Focus, Tasks, Week (with the floating dock)
+        │   ├── focus/     # focus timer
+        │   ├── task/      # new task, task details, edit task (bottom sheets)
+        │   ├── settings.tsx
         │   └── reminder-setup.tsx
-        ├── components/    # cards, badges, forms, buttons, page background
+        ├── components/    # dock, sheets, rings, chips, task form, Tik
         ├── db/            # SQLite schema, migrations and queries
         ├── hooks/         # shared data for the tabs
         ├── i18n/          # English and Turkish texts (+ tests)
-        ├── logic/         # priority formula, planner, reminder timing (+ tests)
+        ├── logic/         # priority formula, planner, reminders, timer, streak (+ tests)
         ├── services/      # task operations, notifications, device setup
-        └── theme/         # colors, fonts and icons of the School theme
+        └── theme/         # colours, fonts and icons (light and dark)
 ```
 
 ## Privacy

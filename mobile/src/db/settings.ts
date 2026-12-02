@@ -1,13 +1,23 @@
 /**
  * User settings stored in the local database (report, Section 5.4):
  * the working hours per weekday, the optional safety margin, the optional
- * name used in the greeting and the language of the app.
+ * name used in the greeting, the language and the light/dark look of the app.
  */
 
 import type { SQLiteDatabase } from "expo-sqlite";
 
 import { isLanguageSetting, type LanguageSetting } from "@/i18n/translate";
 import { MAX_DAILY_HOURS, type WeekdayHours } from "@/logic/capacity";
+import { parseSession, serializeSession, type FocusSession } from "@/logic/focus";
+
+/** "system" follows the phone's dark or light mode; "light" / "dark" fix it. */
+export type ThemeSetting = "system" | "light" | "dark";
+
+export const THEME_SETTINGS: readonly ThemeSetting[] = ["system", "light", "dark"];
+
+export function isThemeSetting(value: unknown): value is ThemeSetting {
+  return value === "system" || value === "light" || value === "dark";
+}
 
 export interface Settings {
   /** Hours available for work, indexed like Date.getDay() (0 = Sunday). */
@@ -18,6 +28,8 @@ export interface Settings {
   userName: string;
   /** "system" follows the phone's language; "en" / "tr" fix the language. */
   language: LanguageSetting;
+  /** Light or dark look: follow the phone, or fixed. */
+  theme: ThemeSetting;
 }
 
 /** Longest name accepted for the greeting. */
@@ -29,6 +41,7 @@ export const DEFAULT_SETTINGS: Settings = {
   safetyMargin: 0,
   userName: "",
   language: "system",
+  theme: "system",
 };
 
 /** Margins offered on the Settings screen once the safety margin is switched on. */
@@ -63,6 +76,7 @@ export async function getSettings(db: SQLiteDatabase): Promise<Settings> {
   const safetyMargin = parse("safetyMargin");
   const userName = parse("userName");
   const language = parse("language");
+  const theme = parse("theme");
   return {
     weekdayHours: isWeekdayHours(weekdayHours) ? weekdayHours : DEFAULT_SETTINGS.weekdayHours,
     safetyMargin:
@@ -71,6 +85,7 @@ export async function getSettings(db: SQLiteDatabase): Promise<Settings> {
         : DEFAULT_SETTINGS.safetyMargin,
     userName: typeof userName === "string" ? userName.slice(0, MAX_NAME_LENGTH) : DEFAULT_SETTINGS.userName,
     language: isLanguageSetting(language) ? language : DEFAULT_SETTINGS.language,
+    theme: isThemeSetting(theme) ? theme : DEFAULT_SETTINGS.theme,
   };
 }
 
@@ -92,9 +107,19 @@ export async function setBackgroundSetupDone(db: SQLiteDatabase, done: boolean):
   );
 }
 
+/** True once the user has finished or skipped the first-run tour (components/Tour.tsx). */
+export async function getTourDone(db: SQLiteDatabase): Promise<boolean> {
+  const row = await db.getFirstAsync<{ value: string }>("SELECT value FROM settings WHERE key = ?", "tourDone");
+  return row?.value === "true";
+}
+
+export async function setTourDone(db: SQLiteDatabase, done: boolean): Promise<void> {
+  await db.runAsync("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", "tourDone", JSON.stringify(done));
+}
+
 export async function saveSettings(db: SQLiteDatabase, settings: Settings): Promise<void> {
   await db.runAsync(
-    "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?), (?, ?), (?, ?), (?, ?)",
+    "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?), (?, ?), (?, ?), (?, ?), (?, ?)",
     "weekdayHours",
     JSON.stringify(settings.weekdayHours),
     "safetyMargin",
@@ -103,5 +128,28 @@ export async function saveSettings(db: SQLiteDatabase, settings: Settings): Prom
     JSON.stringify(settings.userName.trim().slice(0, MAX_NAME_LENGTH)),
     "language",
     JSON.stringify(settings.language),
+    "theme",
+    JSON.stringify(settings.theme),
   );
+}
+
+/**
+ * The running or paused focus session (at most one). Stored on its own, like
+ * the background setup flag, so saving the settings never touches it.
+ */
+export async function getFocusSession(db: SQLiteDatabase): Promise<FocusSession | null> {
+  const row = await db.getFirstAsync<{ value: string }>("SELECT value FROM settings WHERE key = ?", "focusSession");
+  return parseSession(row?.value);
+}
+
+export async function setFocusSession(db: SQLiteDatabase, session: FocusSession | null): Promise<void> {
+  if (session) {
+    await db.runAsync(
+      "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
+      "focusSession",
+      serializeSession(session),
+    );
+  } else {
+    await db.runAsync("DELETE FROM settings WHERE key = ?", "focusSession");
+  }
 }

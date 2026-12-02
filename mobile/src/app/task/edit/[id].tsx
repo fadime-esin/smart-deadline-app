@@ -1,0 +1,51 @@
+import { router, useLocalSearchParams } from "expo-router";
+import { useSQLiteContext } from "expo-sqlite";
+import { useEffect, useState } from "react";
+
+import { Sheet } from "@/components/Sheet";
+import { TaskForm } from "@/components/TaskForm";
+import { getTask, listCategories, type Category, type Task } from "@/db/tasks";
+import { useI18n } from "@/i18n";
+import { hapticSuccess } from "@/services/haptics";
+import { saveTask } from "@/services/taskService";
+
+/** Sheet for changing a task's title, category, deadline, hours, urgency or note. */
+export default function EditTaskSheet() {
+  const db = useSQLiteContext();
+  const { t } = useI18n();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const [task, setTask] = useState<Task | null>(null);
+  const [categories, setCategories] = useState<Category[]>([]);
+
+  useEffect(() => {
+    getTask(db, Number(id)).then(setTask);
+    listCategories(db).then(setCategories);
+  }, [db, id]);
+
+  if (!task) return <Sheet>{null}</Sheet>;
+
+  return (
+    <Sheet tik={{ pose: "point" }}>
+      <TaskForm
+        key={task.id}
+        heading={t("screen.editTask")}
+        categories={categories}
+        initial={{
+          title: task.title,
+          description: task.description,
+          categoryId: task.categoryId,
+          deadline: task.deadline,
+          estimatedHours: task.estimatedHours,
+          reminders: task.reminders,
+          urgent: task.urgent,
+        }}
+        submitLabel={t("common.save")}
+        onSubmit={async (input) => {
+          await saveTask(db, input, task);
+          hapticSuccess();
+          router.back();
+        }}
+      />
+    </Sheet>
+  );
+}

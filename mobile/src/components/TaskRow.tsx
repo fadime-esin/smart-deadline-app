@@ -1,76 +1,101 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { UrgentBadge, URGENCY_NAMES, URGENCY_SYMBOLS, URGENCY_WORDS } from "@/components/UrgencyBadge";
-import type { RankedTask } from "@/hooks/useTaskData";
+import { CategoryTile } from "@/components/CategoryTile";
+import { Ring } from "@/components/Ring";
+import { UrgencyMark } from "@/components/UrgencyMark";
 import { useI18n } from "@/i18n";
-import { fonts, radius, useColors } from "@/theme/colors";
-import { categoryIcon } from "@/theme/icons";
+import type { PriorityResult } from "@/logic/priority";
+import { fonts, radius, useCategoryColors, useColors } from "@/theme/colors";
 
 interface Props {
-  task: RankedTask;
-  onOpen: () => void;
-  /** Show the time only (e.g. in the calendar, where the day is already known). */
-  timeOnly?: boolean;
+  title: string;
+  category: string;
+  deadline: Date;
+  now: Date;
+  urgent: boolean;
+  /** Missing for completed tasks. */
+  priority?: PriorityResult;
+  workLeft: number;
+  workTotal: number;
+  completed?: boolean;
+  onPress: () => void;
 }
 
 /**
- * A compact, one-glance task row for long lists (Tasks tab, Calendar).
- * Urgency is shown as symbol + word, never by colour alone.
+ * One task in a list: category tile, title, the category name and a short
+ * deadline, a ring with the
+ * hours left (filled as the work gets done) and the urgency mark. Tasks that
+ * need attention now sit on a soft yellow card.
  */
-export function TaskRow({ task, onOpen, timeOnly }: Props) {
+export function TaskRow({ title, category, deadline, now, urgent, priority, workLeft, workTotal, completed, onPress }: Props) {
   const colors = useColors();
-  const { t, f, category } = useI18n();
-  const state = task.priority.state;
-  const percent =
-    task.workTotal > 0 ? Math.round(Math.min(1, (task.workTotal - task.workLeft) / task.workTotal) * 100) : 0;
-  const due = timeOnly ? f.time(task.deadline) : f.dateTime(task.deadline);
-  const stateWord = state === "normal" ? "" : `${t(URGENCY_WORDS[state])} · `;
-  const work = task.workLeft > 0 ? t("row.left", { hours: f.hours(task.workLeft) }) : t("row.workDone");
+  const colorsOf = useCategoryColors();
+  const { t, f, category: categoryLabel } = useI18n();
+  const state = priority?.state ?? "normal";
+  const highlight = !completed && (urgent || state === "critical" || state === "overdue");
+  const done = workTotal > 0 ? 1 - workLeft / workTotal : 0;
+  const overdue = state === "overdue";
+  const when = f.relativeDay(deadline, now);
+
+  const a11y = completed
+    ? t("row.completed.a11y", { title, category: categoryLabel(category) })
+    : t("row.a11y", {
+        title,
+        level: urgent ? `${t("urgency.urgent")}, ${t(`urgency.${state}`)}` : t(`urgency.${state}`),
+        category: categoryLabel(category),
+        deadline: f.dateTime(deadline),
+        hours: f.hours(workLeft),
+      });
 
   return (
     <Pressable
-      onPress={onOpen}
+      onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={t("row.a11y", {
-        title: task.title,
-        urgent: task.urgent ? `${t("urgent.badge")}, ` : "",
-        level: t(URGENCY_NAMES[state]),
-        category: category(task.categoryName),
-        deadline: f.dateTime(task.deadline),
-        percent,
-      })}
+      accessibilityLabel={a11y}
       style={({ pressed }) => [
         styles.row,
-        {
-          backgroundColor: colors.surface,
-          borderColor: task.urgent ? colors.urgent : state === "normal" ? colors.border : colors[state],
-          borderWidth: task.urgent ? 3 : state === "normal" ? 1 : 2,
-          opacity: pressed ? 0.7 : 1,
-        },
-        !task.urgent && state === "atRisk" && { borderStyle: "dashed" },
+        { backgroundColor: highlight ? colors.primarySoft : colors.surface, borderColor: highlight ? colors.primary : colors.border },
+        pressed && styles.pressed,
       ]}
     >
-      <View style={[styles.symbol, { backgroundColor: colors.surfaceRaised, borderColor: colors[state] }]}>
-        <Text style={[styles.symbolText, { color: colors[state] }]}>{URGENCY_SYMBOLS[state]}</Text>
-      </View>
-      <View style={styles.flex}>
-        <View style={styles.titleRow}>
-          {task.urgent && <UrgentBadge compact />}
-          <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
-            {task.title}
+      <CategoryTile category={category} size={50} />
+      <View style={styles.middle}>
+        <Text
+          style={[styles.title, { color: completed ? colors.textMuted : colors.text }, completed && styles.struck]}
+          numberOfLines={2}
+        >
+          {title}
+        </Text>
+        <View style={styles.when}>
+          <Text style={[styles.categoryText, { color: colorsOf(category).icon }]} numberOfLines={1}>
+            {categoryLabel(category)}
           </Text>
-        </View>
-        <View style={styles.meta}>
-          <Ionicons name={categoryIcon(task.categoryName)} size={13} color={colors.textMuted} />
-          <Text style={[styles.metaText, { color: colors.textMuted }]} numberOfLines={1}>
-            {stateWord}
-            {due} · {work}
-          </Text>
+          {!completed && (
+            <>
+              <Text style={[styles.whenText, { color: colors.textMuted }]}>·</Text>
+              <Ionicons name={overdue ? "alert-circle" : "flag-outline"} size={14} color={overdue ? colors.overdue : colors.textMuted} />
+              <Text style={[styles.whenText, { color: overdue ? colors.overdue : colors.textMuted }]} numberOfLines={1}>
+                {when}
+              </Text>
+            </>
+          )}
         </View>
       </View>
-      <Text style={[styles.percent, { color: colors.textMuted }]}>{percent}%</Text>
-      <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
+      {completed ? (
+        <View style={[styles.check, { backgroundColor: colors.success + "26" }]}>
+          <Ionicons name="checkmark" size={22} color={colors.success} />
+        </View>
+      ) : (
+        <>
+          <Ring size={54} stroke={5} progress={done}>
+            <Text style={[styles.hours, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit>
+              {f.hoursShort(workLeft)}
+            </Text>
+          </Ring>
+          <UrgencyMark state={state} urgent={urgent} size={34} />
+        </>
+      )}
     </Pressable>
   );
 }
@@ -79,49 +104,52 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    borderRadius: radius.md,
-    paddingVertical: 11,
-    paddingHorizontal: 12,
+    gap: 12,
+    padding: 12,
+    paddingRight: 14,
+    borderRadius: radius.lg,
+    borderWidth: 1.5,
   },
-  symbol: {
-    width: 32,
-    height: 32,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
+  pressed: {
+    opacity: 0.85,
+    transform: [{ scale: 0.98 }],
   },
-  symbolText: {
-    fontSize: 15,
-    fontFamily: fonts.bold,
-  },
-  flex: {
+  middle: {
     flex: 1,
-    gap: 2,
-  },
-  titleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
+    gap: 3,
   },
   title: {
-    flexShrink: 1,
-    fontSize: 15,
-    fontFamily: fonts.semibold,
+    fontSize: 17,
+    fontFamily: fonts.bold,
+    lineHeight: 21,
   },
-  meta: {
+  struck: {
+    textDecorationLine: "line-through",
+  },
+  when: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
+    gap: 4,
   },
-  metaText: {
-    fontSize: 12.5,
-    fontFamily: fonts.regular,
+  categoryText: {
+    fontSize: 13,
+    fontFamily: fonts.heavy,
+  },
+  whenText: {
     flexShrink: 1,
-  },
-  percent: {
     fontSize: 13,
     fontFamily: fonts.semibold,
+  },
+  hours: {
+    fontSize: 14,
+    fontFamily: fonts.heavy,
+    paddingHorizontal: 6,
+  },
+  check: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
   },
 });

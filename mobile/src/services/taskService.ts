@@ -11,7 +11,8 @@
 import type { SQLiteDatabase } from "expo-sqlite";
 
 import { deleteSessionRow, hoursLoggedSince, insertSession } from "@/db/sessions";
-import { getSettings, saveSettings, type Settings } from "@/db/settings";
+import { getFocusSession, getSettings, saveSettings, setFocusSession, type Settings } from "@/db/settings";
+import { notifyDataChanged } from "@/services/dataEvents";
 import {
   deleteTaskRow,
   getTask,
@@ -25,6 +26,7 @@ import {
 } from "@/db/tasks";
 import { applyLanguageSetting } from "@/i18n";
 import { startOfDay, workTime, type WorkTime } from "@/logic/capacity";
+import { elapsedMs, loggableHours } from "@/logic/focus";
 import { remainingWork } from "@/logic/priority";
 import { cancelReminders, scheduleReminders } from "@/services/notifications";
 
@@ -54,6 +56,7 @@ async function reschedule(db: SQLiteDatabase, task: Task, time: WorkTime, safety
         deadline: task.deadline,
         workLeft: remainingWork(task.estimatedHours, task.loggedHours, safetyMargin),
         urgent: task.urgent,
+        reminders: task.reminders,
       },
       time,
     );
@@ -98,7 +101,21 @@ export async function saveTask(db: SQLiteDatabase, input: TaskInput, existing?: 
   return id;
 }
 
+/**
+ * Closes the focus session of a task that is being completed (its time is
+ * logged first) or deleted (its time is dropped with the task).
+ */
+async function closeFocusOf(db: SQLiteDatabase, taskId: number, logTime: boolean): Promise<void> {
+  const session = await getFocusSession(db);
+  if (session?.taskId !== taskId) return;
+  if (session.notificationId) await safeCancel([session.notificationId]);
+  await setFocusSession(db, null);
+  const hours = loggableHours(elapsedMs(session, new Date()));
+  if (logTime && hours > 0) await logWork(db, taskId, hours);
+}
+
 export async function completeTask(db: SQLiteDatabase, task: Task): Promise<void> {
+  await closeFocusOf(db, task.id, true);
   await setStatus(db, task.id, "completed");
   await safeCancel(task.notificationIds);
   await setNotificationIds(db, task.id, []);
@@ -111,6 +128,7 @@ export async function restoreTask(db: SQLiteDatabase, task: Task): Promise<void>
 }
 
 export async function deleteTask(db: SQLiteDatabase, task: Task): Promise<void> {
+  await closeFocusOf(db, task.id, false);
   await safeCancel(task.notificationIds);
   await deleteTaskRow(db, task.id); // its work sessions are deleted with it (ON DELETE CASCADE)
 }
@@ -136,6 +154,7 @@ export async function removeSession(db: SQLiteDatabase, sessionId: number): Prom
  */
 export async function updateSettings(db: SQLiteDatabase, settings: Settings): Promise<void> {
   await saveSettings(db, settings);
+  notifyDataChanged();
   applyLanguageSetting(settings.language);
   await refreshAllReminders(db, settings);
 }

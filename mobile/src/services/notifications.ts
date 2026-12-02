@@ -15,7 +15,7 @@ import { Platform } from "react-native";
 
 import { i18nFor } from "@/i18n";
 import type { WorkTime } from "@/logic/capacity";
-import { plannedReminders, type ReminderKind } from "@/logic/reminders";
+import { plannedReminders, type CustomReminder, type ReminderKind } from "@/logic/reminders";
 
 type NotificationsModule = typeof import("expo-notifications");
 
@@ -113,6 +113,8 @@ export interface ReminderTask {
   /** Remaining work in hours (estimate - logged hours). */
   workLeft: number;
   urgent?: boolean;
+  /** Reminders the user chose for the task. */
+  reminders?: readonly CustomReminder[];
 }
 
 /** Notification text for each reminder kind (symbol + word, never colour alone). */
@@ -120,9 +122,10 @@ function reminderContent(kind: ReminderKind, task: ReminderTask) {
   const { t, f } = i18nFor();
   const params = { title: task.title, work: f.hours(task.workLeft), deadline: f.dateTime(task.deadline) };
   const prefix = task.urgent ? `${t("notify.urgentPrefix")} ` : "";
+  const body = kind === "custom" && task.workLeft <= 0 ? "notify.custom.bodyDone" : (`notify.${kind}.body` as const);
   return {
     title: prefix + t(`notify.${kind}.title`, params),
-    body: t(`notify.${kind}.body`, params),
+    body: t(body, params),
   };
 }
 
@@ -135,7 +138,7 @@ export async function scheduleReminders(
   time: WorkTime,
   now = new Date(),
 ): Promise<string[]> {
-  const planned = plannedReminders(task.deadline, task.workLeft, now, time);
+  const planned = plannedReminders(task.deadline, task.workLeft, now, time, task.reminders);
   if (planned.length === 0) return [];
 
   const Notifications = await loadNotifications();
@@ -156,6 +159,27 @@ export async function scheduleReminders(
     );
   }
   return ids;
+}
+
+/**
+ * Schedules the "goal reached" notification of a focus session (see
+ * logic/focus.ts) and returns its identifier, or null if it cannot be sent.
+ */
+export async function scheduleFocusDone(taskId: number, title: string, at: Date): Promise<string | null> {
+  if (at.getTime() <= Date.now()) return null;
+  const Notifications = await loadNotifications();
+  if (!Notifications) return null;
+  if (!(await ensureNotificationPermission())) return null;
+  const { t } = i18nFor();
+  return Notifications.scheduleNotificationAsync({
+    content: {
+      title: t("notify.focus.title", { title }),
+      body: t("notify.focus.body"),
+      sound: true,
+      data: { taskId, focus: true },
+    },
+    trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId: CHANNEL_ID },
+  });
 }
 
 export async function cancelReminders(notificationIds: readonly string[]): Promise<void> {
@@ -188,17 +212,23 @@ export async function sendTestNotification(delaySeconds = 5): Promise<boolean> {
   return true;
 }
 
-/** Reads the task id stored in a reminder, if any. */
-function taskIdOf(data: unknown): number | null {
-  const id = (data as { taskId?: unknown } | null | undefined)?.taskId;
-  return typeof id === "number" ? id : null;
+/** What a tapped notification refers to: a task, and whether it was a focus session's notification. */
+export interface ReminderTap {
+  taskId: number;
+  focus: boolean;
+}
+
+/** Reads the task id stored in a notification, if any. */
+function tapOf(data: unknown): ReminderTap | null {
+  const value = data as { taskId?: unknown; focus?: unknown } | null | undefined;
+  return typeof value?.taskId === "number" ? { taskId: value.taskId, focus: value.focus === true } : null;
 }
 
 /**
- * Calls `onOpen` with the task id when the user taps a reminder, including
+ * Calls `onOpen` when the user taps a reminder, including
  * the reminder that started the app. Returns a function that stops listening.
  */
-export async function listenForReminderTaps(onOpen: (taskId: number) => void): Promise<() => void> {
+export async function listenForReminderTaps(onOpen: (tap: ReminderTap) => void): Promise<() => void> {
   const Notifications = await loadNotifications();
   if (!Notifications) return () => undefined;
 
@@ -213,15 +243,15 @@ export async function listenForReminderTaps(onOpen: (taskId: number) => void): P
     const last = api.getLastNotificationResponse
       ? api.getLastNotificationResponse()
       : await api.getLastNotificationResponseAsync?.();
-    const id = taskIdOf(last?.notification.request.content.data);
-    if (id !== null) onOpen(id);
+    const tap = tapOf(last?.notification.request.content.data);
+    if (tap) onOpen(tap);
   } catch (error) {
     console.warn("Could not read the last notification response", error);
   }
 
   const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
-    const id = taskIdOf(response.notification.request.content.data);
-    if (id !== null) onOpen(id);
+    const tap = tapOf(response.notification.request.content.data);
+    if (tap) onOpen(tap);
   });
   return () => subscription.remove();
 }

@@ -3,7 +3,9 @@ import {
   formatDateTime,
   formatDuration,
   formatHours,
+  formatHoursShort,
   formatNumber,
+  formatRelativeDay,
   formatRemaining,
   formatShortDate,
   formatTime,
@@ -87,5 +89,36 @@ describe("Turkish formatting", () => {
     expect(formattersFor("tr").hours(2.5)).toBe("2,5 sa");
     expect(formattersFor("en").hours(2.5)).toBe("2.5 h");
     expect(formattersFor("tr")).toBe(formattersFor("tr"));
+  });
+});
+
+describe("formatRelativeDay", () => {
+  // Wednesday 4 Nov 2026, 12:00
+  const now = new Date(2026, 10, 4, 12, 0);
+
+  it("says today (with the time), tomorrow, a weekday, or the date", () => {
+    expect(formatRelativeDay(new Date(2026, 10, 4, 18, 0), now)).toBe("Today 18:00");
+    expect(formatRelativeDay(new Date(2026, 10, 5, 10, 0), now)).toBe("Tomorrow");
+    expect(formatRelativeDay(new Date(2026, 10, 10, 9, 0), now)).toBe("Tue");
+    expect(formatRelativeDay(new Date(2026, 10, 11, 9, 0), now)).toBe("11 Nov");
+    expect(formatRelativeDay(new Date(2026, 10, 2, 9, 0), now)).toBe("2 Nov");
+  });
+
+  it("speaks Turkish", () => {
+    expect(formatRelativeDay(new Date(2026, 10, 4, 18, 0), now, "tr")).toBe("Bugün 18:00");
+    expect(formatRelativeDay(new Date(2026, 10, 5, 10, 0), now, "tr")).toBe("Yarın");
+    expect(formatRelativeDay(new Date(2026, 11, 20, 10, 0), now, "tr")).toBe("20 Ara");
+  });
+});
+
+describe("formatHoursShort", () => {
+  it("fits a workload into a few characters", () => {
+    expect(formatHoursShort(6)).toBe("6h");
+    expect(formatHoursShort(1.26)).toBe("1.5h");
+    expect(formatHoursShort(14.4)).toBe("14h");
+    expect(formatHoursShort(0.5)).toBe("30m");
+    expect(formatHoursShort(0)).toBe("0h");
+    expect(formatHoursShort(1.5, "tr")).toBe("1,5sa");
+    expect(formatHoursShort(0.25, "tr")).toBe("15dk");
   });
 });

@@ -5,6 +5,8 @@
 
 import type { SQLiteDatabase } from "expo-sqlite";
 
+import { parseCustomReminders, type CustomReminder } from "@/logic/reminders";
+
 export interface Category {
   id: number;
   name: string;
@@ -25,6 +27,8 @@ export interface Task {
   estimatedHours: number;
   /** True if the user marked the task as urgent: it is ranked and planned before all others. */
   urgent: boolean;
+  /** Reminders the user chose (sent on top of the automatic At Risk / Critical ones). */
+  reminders: CustomReminder[];
   /** Total hours logged in work sessions for this task. */
   loggedHours: number;
   status: TaskStatus;
@@ -41,6 +45,7 @@ export interface TaskInput {
   deadline: Date;
   estimatedHours: number;
   urgent: boolean;
+  reminders: CustomReminder[];
 }
 
 interface TaskRow {
@@ -53,6 +58,7 @@ interface TaskRow {
   deadline: string;
   estimated_hours: number;
   is_urgent: number;
+  reminders: string | null;
   logged_hours: number;
   status: TaskStatus;
   completed_at: string | null;
@@ -61,7 +67,7 @@ interface TaskRow {
 
 const TASK_SELECT = `
   SELECT t.id, t.category_id, c.name AS category_name, c.weight, t.title, t.description,
-         t.deadline, t.estimated_hours, t.is_urgent, t.status, t.completed_at, t.notification_ids,
+         t.deadline, t.estimated_hours, t.is_urgent, t.reminders, t.status, t.completed_at, t.notification_ids,
          COALESCE((SELECT SUM(s.hours) FROM work_sessions s WHERE s.task_id = t.id), 0) AS logged_hours
   FROM tasks t
   JOIN categories c ON c.id = t.category_id
@@ -78,6 +84,7 @@ function toTask(row: TaskRow): Task {
     deadline: new Date(row.deadline),
     estimatedHours: row.estimated_hours,
     urgent: row.is_urgent === 1,
+    reminders: parseCustomReminders(row.reminders),
     loggedHours: row.logged_hours,
     status: row.status,
     completedAt: row.completed_at ? new Date(row.completed_at) : null,
@@ -97,6 +104,10 @@ function parseIds(value: string | null): string[] {
     return [];
   }
 }
+
+/** The user's reminders as stored in the database (null when there are none). */
+const remindersValue = (reminders: readonly CustomReminder[]) =>
+  reminders.length > 0 ? JSON.stringify(reminders) : null;
 
 export async function listCategories(db: SQLiteDatabase): Promise<Category[]> {
   return db.getAllAsync<Category>("SELECT id, name, weight FROM categories ORDER BY id");
@@ -122,14 +133,15 @@ export async function getTask(db: SQLiteDatabase, id: number): Promise<Task | nu
 /** Inserts a new active task and returns its id. */
 export async function insertTask(db: SQLiteDatabase, input: TaskInput): Promise<number> {
   const result = await db.runAsync(
-    `INSERT INTO tasks (category_id, title, description, deadline, estimated_hours, is_urgent)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO tasks (category_id, title, description, deadline, estimated_hours, is_urgent, reminders)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
     input.categoryId,
     input.title,
     input.description,
     input.deadline.toISOString(),
     input.estimatedHours,
     input.urgent ? 1 : 0,
+    remindersValue(input.reminders),
   );
   return result.lastInsertRowId;
 }
@@ -138,7 +150,7 @@ export async function updateTask(db: SQLiteDatabase, id: number, input: TaskInpu
   await db.runAsync(
     `UPDATE tasks
      SET category_id = ?, title = ?, description = ?, deadline = ?, estimated_hours = ?, is_urgent = ?,
-         updated_at = ?
+         reminders = ?, updated_at = ?
      WHERE id = ?`,
     input.categoryId,
     input.title,
@@ -146,6 +158,7 @@ export async function updateTask(db: SQLiteDatabase, id: number, input: TaskInpu
     input.deadline.toISOString(),
     input.estimatedHours,
     input.urgent ? 1 : 0,
+    remindersValue(input.reminders),
     nowIso(),
     id,
   );

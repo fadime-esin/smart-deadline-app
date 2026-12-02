@@ -1,27 +1,44 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { Pressable, StyleSheet, Text } from "react-native";
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 
 import { fonts, radius, useColors } from "@/theme/colors";
 import type { IconName } from "@/theme/icons";
 
 interface Props {
-  label: string;
+  label?: string;
   onPress: () => void;
-  variant?: "primary" | "secondary" | "danger" | "urgent";
+  /**
+   * primary: the one main action of a screen (sunny yellow with a 3D edge);
+   * soft: other actions; ghost: quiet text button; danger: deleting.
+   */
+  variant?: "primary" | "soft" | "ghost" | "danger";
+  size?: "lg" | "md";
   icon?: IconName;
   disabled?: boolean;
   accessibilityLabel?: string;
+  style?: StyleProp<ViewStyle>;
 }
 
-/** A large, clearly labelled button used across the app. */
-export function Button({ label, onPress, variant = "secondary", icon, disabled, accessibilityLabel }: Props) {
+/** Chunky rounded button that sinks a little when pressed. */
+export function Button({
+  label,
+  onPress,
+  variant = "soft",
+  size = "md",
+  icon,
+  disabled,
+  accessibilityLabel,
+  style,
+}: Props) {
   const colors = useColors();
   const look = {
-    primary: { text: colors.primaryText, border: colors.primary, background: colors.primary },
-    secondary: { text: colors.text, border: colors.border, background: colors.surfaceRaised },
-    danger: { text: colors.error, border: colors.error, background: colors.surfaceRaised },
-    urgent: { text: colors.urgentText, border: colors.urgent, background: colors.urgent },
+    primary: { text: colors.primaryText, background: colors.primary, edge: colors.primaryEdge },
+    soft: { text: colors.text, background: colors.surfaceRaised, edge: colors.border },
+    ghost: { text: colors.text, background: "transparent", edge: "transparent" },
+    danger: { text: colors.error, background: colors.surfaceRaised, edge: colors.border },
   }[variant];
+  const large = size === "lg";
+  const edge = variant === "ghost" ? 0 : large ? 5 : 3;
 
   return (
     <Pressable
@@ -30,35 +47,73 @@ export function Button({ label, onPress, variant = "secondary", icon, disabled, 
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: !!disabled }}
-      style={({ pressed }) => [
-        styles.button,
-        { borderColor: look.border, backgroundColor: look.background },
-        (pressed || disabled) && { opacity: 0.6 },
-        pressed && { transform: [{ scale: 0.98 }] },
-      ]}
+      style={[styles.wrap, style, disabled && styles.disabled]}
+      hitSlop={4}
     >
-      {icon && <Ionicons name={icon} size={19} color={look.text} />}
-      <Text style={[styles.label, { color: look.text }]} numberOfLines={1}>
-        {label}
-      </Text>
+      {({ pressed }) => (
+        <View style={[styles.edge, { backgroundColor: look.edge, paddingBottom: pressed ? 0 : edge, marginTop: pressed ? edge : 0 }]}>
+          <View
+            style={[
+              styles.face,
+              large ? styles.faceLarge : styles.faceMedium,
+              !label && (large ? styles.iconOnlyLarge : styles.iconOnly),
+              { backgroundColor: look.background },
+            ]}
+          >
+            {icon && <Ionicons name={icon} size={large ? 26 : 20} color={look.text} />}
+            {!!label && (
+              <Text style={[large ? styles.labelLarge : styles.label, { color: look.text }]} numberOfLines={1}>
+                {label}
+              </Text>
+            )}
+          </View>
+        </View>
+      )}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  button: {
+  wrap: {
+    borderRadius: radius.pill,
+  },
+  disabled: {
+    opacity: 0.45,
+  },
+  edge: {
+    borderRadius: radius.pill,
+  },
+  face: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
-    borderWidth: 1.5,
-    borderRadius: radius.md,
-    paddingVertical: 13,
-    paddingHorizontal: 14,
+    gap: 10,
+    borderRadius: radius.pill,
+  },
+  faceLarge: {
+    minHeight: 62,
+    paddingHorizontal: 28,
+  },
+  faceMedium: {
+    minHeight: 48,
+    paddingHorizontal: 20,
+  },
+  iconOnly: {
+    width: 48,
+    paddingHorizontal: 0,
+  },
+  iconOnlyLarge: {
+    width: 62,
+    paddingHorizontal: 0,
+  },
+  labelLarge: {
+    fontSize: 22,
+    fontFamily: fonts.heavy,
+    flexShrink: 1,
   },
   label: {
     fontSize: 16,
-    fontFamily: fonts.semibold,
+    fontFamily: fonts.bold,
     flexShrink: 1,
   },
 });

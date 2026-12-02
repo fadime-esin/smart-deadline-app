@@ -35,6 +35,12 @@ export async function hoursLoggedSince(db: SQLiteDatabase, since: Date): Promise
   return row?.total ?? 0;
 }
 
+/** When each work session was logged (all tasks), used for the study streak. */
+export async function listSessionTimes(db: SQLiteDatabase): Promise<Date[]> {
+  const rows = await db.getAllAsync<{ logged_at: string }>("SELECT logged_at FROM work_sessions");
+  return rows.map((row) => new Date(row.logged_at));
+}
+
 export async function insertSession(db: SQLiteDatabase, taskId: number, hours: number): Promise<void> {
   await db.runAsync("INSERT INTO work_sessions (task_id, hours) VALUES (?, ?)", taskId, hours);
 }

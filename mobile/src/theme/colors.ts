@@ -1,142 +1,188 @@
 /**
- * Visual theme "School" (report, Section 5.7): colours, fonts, corner radii.
+ * Visual theme "Focus + Tik": colours, fonts, corner radii.
  *
- *   Light mode = a notebook: cream ruled paper with a red margin line,
- *                index-card surfaces, blue ink, yellow highlighter.
- *   Dark mode  = a chalkboard: green board, chalk-white writing,
- *                yellow chalk for accents, a wooden ledge above the tab bar.
+ *   Light mode = warm cream paper, ink-blue text, one sunny-yellow accent.
+ *   Dark mode  = a calm green-black chalkboard, chalk-white text, yellow chalk.
  *
- * The app follows the phone's dark or light mode setting.
+ * The look follows the phone's dark or light mode, unless the user fixed it in
+ * Settings (applyThemeSetting).
  *
- * Accessibility rule: colour is never the only signal. Urgency is always
- * shown with a symbol and a word too (see UrgencyBadge), and every colour
- * pair used for text meets WCAG AA contrast.
+ * Accessibility rule: colour is never the only signal. Urgency is always shown
+ * with its own symbol too (see UrgencyMark) and announced as a word to screen
+ * readers, and every colour pair used for text meets WCAG AA contrast.
  */
 
+import { useSyncExternalStore } from "react";
 import { useColorScheme } from "react-native";
+
+import type { ThemeSetting } from "@/db/settings";
 
 export interface Palette {
   /** Page colour: paper (light) or board (dark). */
   background: string;
-  /** Cards and inputs. */
+  /** Cards, sheets, inputs and the dock. */
   surface: string;
   /** Rows, chips and other raised parts inside a card. */
   surfaceRaised: string;
   text: string;
   textMuted: string;
   border: string;
-  strong: string;
-  /** Ink blue (light) / chalk yellow (dark): primary buttons, selected items, progress. */
+  /** Sunny yellow: primary buttons, selected items, today. */
   primary: string;
   primaryText: string;
-  /** Accent used for text and icons on the normal background. */
-  accent: string;
-  /** Highlighter / soft accent background, e.g. behind icons. */
-  accentSoft: string;
+  /** Darker edge under primary buttons (the "3D" bottom). */
+  primaryEdge: string;
+  /** Soft yellow behind highlighted cards and icons. */
+  primarySoft: string;
+  /** Progress rings and timers: ink (light) / yellow chalk (dark). */
+  ring: string;
+  ringTrack: string;
+  /** Small hand-drawn sparks and underlines. */
+  doodle: string;
+  success: string;
   error: string;
   overdue: string;
   critical: string;
   atRisk: string;
   normal: string;
-  /** Tasks the user marked as urgent. */
   urgent: string;
-  urgentText: string;
-  track: string;
-  /** Decoration: ruled lines and margin line of the paper (transparent on the board). */
-  ruledLine: string;
-  marginLine: string;
-  /** Decoration: strip of tape on cards, wooden ledge above the tab bar. */
-  tape: string;
+  /** Dimmed background behind sheets. */
+  backdrop: string;
+  shadow: string;
+  /** Wooden chalk ledge above the dock (dark mode only). */
   ledge: string;
 }
 
-export const palettes: Record<"light" | "dark", Palette> = {
+export const palettes: Record<Scheme, Palette> = {
   light: {
-    background: "#f7f1e1",
-    surface: "#fffdf6",
-    surfaceRaised: "#f4edd8",
+    background: "#fbf5e8",
+    surface: "#fffdf8",
+    surfaceRaised: "#f4ecd9",
     text: "#1d2740",
-    textMuted: "#565c70",
-    border: "#b9ac85",
-    strong: "#2a3350",
-    primary: "#2b4c9b",
-    primaryText: "#fffdf6",
-    accent: "#24418a",
-    accentSoft: "#fbe88a",
-    error: "#a11b1b",
-    overdue: "#a11b1b",
-    critical: "#8a4600",
-    atRisk: "#6b5d00",
-    normal: "#1d4f8a",
-    urgent: "#7d1a6a",
-    urgentText: "#fffdf6",
-    track: "#e7dfc6",
-    ruledLine: "#cfdcec",
-    marginLine: "#e9a8a8",
-    tape: "rgba(244, 196, 48, 0.55)",
-    ledge: "#d6caa8",
+    textMuted: "#62677a",
+    border: "#e8ddc4",
+    primary: "#f6c945",
+    primaryText: "#1d2740",
+    primaryEdge: "#d9a62b",
+    primarySoft: "#fcefc3",
+    ring: "#1d2740",
+    ringTrack: "#e8e0ca",
+    doodle: "#f0b400",
+    success: "#2e8b57",
+    error: "#b3261e",
+    overdue: "#b3261e",
+    critical: "#d23a47",
+    atRisk: "#c98a12",
+    normal: "#2f5daa",
+    urgent: "#7a4fd0",
+    backdrop: "rgba(29, 39, 64, 0.45)",
+    shadow: "#8a7a52",
+    ledge: "transparent",
   },
   dark: {
-    background: "#1c382f",
-    surface: "#24463b",
-    surfaceRaised: "#2d5346",
+    background: "#17302a",
+    surface: "#203e36",
+    surfaceRaised: "#2a4b42",
     text: "#f3f0e6",
-    textMuted: "#bccbc2",
-    border: "#7d9c90",
-    strong: "#dfe6dc",
+    textMuted: "#b8c8bf",
+    border: "#38594f",
     primary: "#f2d36b",
     primaryText: "#1c2a24",
-    accent: "#f2d36b",
-    accentSoft: "#35594b",
+    primaryEdge: "#c3a23c",
+    primarySoft: "#3a5747",
+    ring: "#f2d36b",
+    ringTrack: "#2f5148",
+    doodle: "#f2d36b",
+    success: "#8fd9a8",
     error: "#ffb4a9",
-    overdue: "#ffa69a",
-    critical: "#ffc46b",
-    atRisk: "#e9df86",
-    normal: "#a6d3ff",
-    urgent: "#f6b0e6",
-    urgentText: "#2a1426",
-    track: "#16302a",
-    ruledLine: "transparent",
-    marginLine: "transparent",
-    tape: "rgba(243, 240, 230, 0.28)",
-    ledge: "#9a6a3a",
+    overdue: "#ff9b90",
+    critical: "#ff8a94",
+    atRisk: "#f7c66b",
+    normal: "#9ccaff",
+    urgent: "#d6b8ff",
+    backdrop: "rgba(0, 0, 0, 0.55)",
+    shadow: "#000000",
+    ledge: "#8a5e33",
   },
 };
 
 export type Scheme = "light" | "dark";
 
-/** The current colour scheme: the phone's dark or light mode. */
+/** Colours of each category: a tinted tile and its icon colour. */
+export interface CategoryColors {
+  tile: string;
+  icon: string;
+}
+
+const CATEGORY_COLORS: Record<Scheme, Record<string, CategoryColors>> = {
+  light: {
+    Exam: { tile: "#fde3e1", icon: "#c3404b" },
+    Assignment: { tile: "#dde8fb", icon: "#3463bd" },
+    Project: { tile: "#dcf1e2", icon: "#2b8050" },
+    Personal: { tile: "#ece3fa", icon: "#7448c4" },
+  },
+  dark: {
+    Exam: { tile: "#4a2e33", icon: "#ff9aa2" },
+    Assignment: { tile: "#26395a", icon: "#9cc2ff" },
+    Project: { tile: "#21483a", icon: "#8fe0ae" },
+    Personal: { tile: "#3a2f55", icon: "#cdb4ff" },
+  },
+};
+
+// The look chosen in Settings, shared by every screen (like the language in i18n).
+let themeSetting: ThemeSetting = "system";
+const listeners = new Set<() => void>();
+
+/** Applies the light/dark setting from Settings; screens update automatically. */
+export function applyThemeSetting(setting: ThemeSetting): void {
+  if (setting === themeSetting) return;
+  themeSetting = setting;
+  listeners.forEach((listener) => listener());
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/** The current colour scheme: the user's choice, or the phone's dark or light mode. */
 export function useScheme(): Scheme {
-  return useColorScheme() === "dark" ? "dark" : "light";
+  const system = useColorScheme();
+  const setting = useSyncExternalStore(subscribe, () => themeSetting);
+  if (setting !== "system") return setting;
+  return system === "dark" ? "dark" : "light";
 }
 
 export function useColors(): Palette {
   return palettes[useScheme()];
 }
 
+export function useCategoryColors(): (categoryName: string) => CategoryColors {
+  const colors = CATEGORY_COLORS[useScheme()];
+  return (name) => colors[name] ?? colors.Personal;
+}
+
 /**
  * Font family names, loaded in the root layout. On Android every weight is a
  * separate font, so weights are chosen by family, not by fontWeight.
- * `hand` is the handwriting font used for headings (like writing on paper or
- * on the board); body text stays in Inter, which is easier to read when small.
- * The handwriting font has long descenders (g, y, ş, ç): when a lineHeight is
- * set for it, use about 1.4 x the fontSize, or Android cuts the letters off.
+ * The whole app uses Lexend, a typeface designed to be easy to read (wide
+ * letters, open shapes), so it stays clear even when small. `display` is
+ * the weight for big titles.
  */
 export const fonts = {
-  regular: "Inter_400Regular",
-  medium: "Inter_500Medium",
-  semibold: "Inter_600SemiBold",
-  bold: "Inter_700Bold",
-  hand: "PatrickHand_400Regular",
+  regular: "Lexend_400Regular",
+  semibold: "Lexend_500Medium",
+  bold: "Lexend_600SemiBold",
+  heavy: "Lexend_700Bold",
+  display: "Lexend_600SemiBold",
 } as const;
 
-/** Paper and index cards have small corners. */
 export const radius = {
-  sm: 6,
-  md: 10,
-  lg: 14,
+  sm: 10,
+  md: 16,
+  lg: 24,
+  xl: 32,
   pill: 999,
 } as const;
-
-/** Distance between the ruled lines of the notebook page. */
-export const RULE_SPACING = 30;

@@ -13,7 +13,7 @@ import type { SQLiteDatabase } from "expo-sqlite";
 import { DEFAULT_SETTINGS } from "./settings";
 
 export const DATABASE_NAME = "smart-deadline.db";
-const DATABASE_VERSION = 5;
+const DATABASE_VERSION = 6;
 
 /**
  * The fixed set of categories and their importance weights (U_f),
@@ -129,7 +129,13 @@ export async function migrateDbIfNeeded(db: SQLiteDatabase): Promise<void> {
     currentVersion = 5;
   }
 
-  // Future schema changes go here as: if (currentVersion === 5) { ...; currentVersion = 6; }
+  if (currentVersion === 5) {
+    // Version 6: reminders the user chose for a task (JSON list, see logic/reminders.ts).
+    await db.execAsync("ALTER TABLE tasks ADD COLUMN reminders TEXT;");
+    currentVersion = 6;
+  }
+
+  // Future schema changes go here as: if (currentVersion === 6) { ...; currentVersion = 7; }
 
   await db.execAsync(`PRAGMA user_version = ${DATABASE_VERSION}`);
 }

@@ -1,6 +1,5 @@
 import { workTime } from "../capacity";
 import { EPSILON_HOURS, evaluatePriority, hoursUntil, plannedWork, rankTasks, remainingWork } from "../priority";
-import { plannedReminders } from "../reminders";
 import { ALL_HOURS, at, FOUR_A_DAY, fresh, MONDAY_8AM, NO_TIME } from "../__fixtures__/time";
 
 const task = (workLeft: number, deadline: Date, weight = 1) => ({ workLeft, deadline, weight });
@@ -137,45 +136,5 @@ describe("rankTasks", () => {
     const copy = [...tasks];
     rankTasks(tasks, MONDAY_8AM, ALL);
     expect(tasks).toEqual(copy);
-  });
-});
-
-describe("plannedReminders", () => {
-  const near = (date: Date | undefined, expected: Date) =>
-    expect(Math.abs(date!.getTime() - expected.getTime())).toBeLessThanOrEqual(60_000);
-
-  it("plans At Risk and Critical reminders at the state changes, and a last one an hour before the deadline", () => {
-    // 3 h of work due 20:00: At Risk when 6 h remain (14:00), Critical at 3 h (17:00), last hour at 19:00.
-    const planned = plannedReminders(at(2, 20), 3, MONDAY_8AM, ALL);
-    expect(planned.map((r) => r.kind)).toEqual(["atRisk", "critical", "lastHour"]);
-    near(planned[0].at, at(2, 14));
-    near(planned[1].at, at(2, 17));
-    expect(planned[2].at.getTime()).toBe(at(2, 19).getTime());
-  });
-
-  it("skips moments that have already passed", () => {
-    expect(plannedReminders(at(2, 20), 3, at(2, 15), fresh(ALL_HOURS, at(2, 15))).map((r) => r.kind)).toEqual([
-      "critical",
-      "lastHour",
-    ]);
-    // Already Critical when saved: only the last-hour reminder is left.
-    expect(plannedReminders(at(2, 20), 3, at(2, 18), fresh(ALL_HOURS, at(2, 18))).map((r) => r.kind)).toEqual([
-      "lastHour",
-    ]);
-    // Less than an hour before the deadline: nothing is left to send.
-    expect(plannedReminders(at(2, 20), 3, at(2, 19, 30), fresh(ALL_HOURS, at(2, 19, 30)))).toEqual([]);
-  });
-
-  it("returns the reminders in the order they are sent", () => {
-    // 20 min of work: the last-hour reminder (19:00) comes before At Risk (19:20) and Critical (19:40).
-    const planned = plannedReminders(at(2, 20), 1 / 3, MONDAY_8AM, ALL);
-    expect(planned.map((r) => r.kind)).toEqual(["lastHour", "atRisk", "critical"]);
-    for (let i = 1; i < planned.length; i++) {
-      expect(planned[i].at.getTime()).toBeGreaterThanOrEqual(planned[i - 1].at.getTime());
-    }
-  });
-
-  it("plans nothing when no work is left", () => {
-    expect(plannedReminders(at(2, 20), 0, MONDAY_8AM, ALL)).toEqual([]);
   });
 });

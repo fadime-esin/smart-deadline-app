@@ -1,21 +1,27 @@
 /**
- * Shared data for the Today, Tasks and Calendar tabs: active tasks, settings,
+ * Shared data for the Focus, Tasks and Week tabs: active tasks, settings,
  * the working-time situation, and everything derived from them (priority
- * ranking, work plan, overload advice). Reloads whenever the screen comes into
- * view, when the app returns to the foreground, and every minute (which also
- * starts a fresh day's working hours after midnight).
+ * ranking, work plan, overload advice), plus the open focus session and the
+ * study streak. Reloads whenever the screen comes into view, when the app
+ * returns to the foreground, when another screen saves a change (for example
+ * new working hours), and every minute (which also starts a fresh day's
+ * working hours after midnight).
  */
 
 import { useFocusEffect } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 
-import { DEFAULT_SETTINGS, getSettings, type Settings } from "@/db/settings";
+import { listSessionTimes } from "@/db/sessions";
+import { DEFAULT_SETTINGS, getFocusSession, getSettings, type Settings } from "@/db/settings";
 import { listActiveTasks, type Task } from "@/db/tasks";
 import { workTime, type WorkTime } from "@/logic/capacity";
 import { overloadAdvice, planWork, type OverloadAdvice, type Plan } from "@/logic/planner";
 import { plannedWork, rankTasks, remainingWork, type Ranked } from "@/logic/priority";
+import type { FocusSession } from "@/logic/focus";
+import { studyDays, studyStreak, weekActivity } from "@/logic/streak";
+import { onDataChanged } from "@/services/dataEvents";
 import { loadWorkTime } from "@/services/taskService";
 
 const REFRESH_INTERVAL_MS = 60 * 1000;
@@ -35,6 +41,12 @@ export interface TaskData {
   titles: ReadonlyMap<number, string>;
   /** Ids of the active tasks marked as urgent. */
   urgentIds: ReadonlySet<number>;
+  /** The running or paused focus session, if any. */
+  focus: FocusSession | null;
+  /** Days in a row with logged work (see logic/streak.ts). */
+  streak: number;
+  /** Days of the current week with logged work, Monday first. */
+  week: boolean[];
   loaded: boolean;
   reload: () => Promise<void>;
 }
@@ -46,12 +58,27 @@ export function useTaskData(): TaskData {
   const [now, setNow] = useState(() => new Date());
   const [time, setTime] = useState<WorkTime>(() => workTime(DEFAULT_SETTINGS.weekdayHours, new Date()));
   const [loaded, setLoaded] = useState(false);
+  const [focus, setFocus] = useState<FocusSession | null>(null);
+  const [days, setDays] = useState<ReadonlySet<string>>(() => new Set());
+
+  /** Counts reloads, so an older reload that finishes late cannot overwrite newer data. */
+  const latest = useRef(0);
 
   const reload = useCallback(async () => {
+    const request = ++latest.current;
     const current = new Date();
-    const [activeTasks, loadedSettings] = await Promise.all([listActiveTasks(db), getSettings(db)]);
+    const [activeTasks, loadedSettings, session, times] = await Promise.all([
+      listActiveTasks(db),
+      getSettings(db),
+      getFocusSession(db),
+      listSessionTimes(db),
+    ]);
+    const loadedTime = await loadWorkTime(db, loadedSettings, current);
+    if (request !== latest.current) return;
     setRawTasks(activeTasks);
-    setTime(await loadWorkTime(db, loadedSettings, current));
+    setFocus(session);
+    setDays(studyDays(times));
+    setTime(loadedTime);
     setSettings(loadedSettings);
     setNow(current);
     setLoaded(true);
@@ -68,7 +95,9 @@ export function useTaskData(): TaskData {
       if (state === "active") reload();
     });
     const timer = setInterval(reload, REFRESH_INTERVAL_MS);
+    const stopListening = onDataChanged(reload);
     return () => {
+      stopListening();
       subscription.remove();
       clearInterval(timer);
     };
@@ -93,8 +122,11 @@ export function useTaskData(): TaskData {
       advice: overloadAdvice(plan, tasks),
       titles: new Map(tasks.map((task) => [task.id, task.title])),
       urgentIds: new Set(tasks.filter((task) => task.urgent).map((task) => task.id)),
+      focus,
+      streak: studyStreak(days, now),
+      week: weekActivity(days, now),
       loaded,
       reload,
     };
-  }, [rawTasks, settings, now, time, loaded, reload]);
+  }, [rawTasks, settings, now, time, loaded, reload, focus, days]);
 }

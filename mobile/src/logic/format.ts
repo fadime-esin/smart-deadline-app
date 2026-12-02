@@ -19,6 +19,8 @@ interface FormatTexts {
   shortDate: (weekday: string, day: number, month: string) => string;
   left: (duration: string) => string;
   overdueBy: (duration: string) => string;
+  today: string;
+  tomorrow: string;
 }
 
 const TEXTS: Record<Language, FormatTexts> = {
@@ -33,6 +35,8 @@ const TEXTS: Record<Language, FormatTexts> = {
     shortDate: (weekday, day, month) => `${weekday} ${day} ${month}`,
     left: (duration) => `${duration} left`,
     overdueBy: (duration) => `Overdue by ${duration}`,
+    today: "Today",
+    tomorrow: "Tomorrow",
   },
   tr: {
     weekdays: ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"],
@@ -45,6 +49,8 @@ const TEXTS: Record<Language, FormatTexts> = {
     shortDate: (weekday, day, month) => `${day} ${month} ${weekday}`,
     left: (duration) => `${duration} kaldı`,
     overdueBy: (duration) => `${duration} gecikti`,
+    today: "Bugün",
+    tomorrow: "Yarın",
   },
 };
 
@@ -70,6 +76,20 @@ export function formatTime(date: Date): string {
 /** "Fri 24 Oct 2026, 14:30". */
 export function formatDateTime(date: Date, language: Language = "en"): string {
   return `${formatDate(date, language)}, ${formatTime(date)}`;
+}
+
+/**
+ * A short, relative day for chips: "Today 18:00", "Tomorrow", "Thu" (within
+ * the next 6 days) or "20 Dec". Days in the past get the date ("20 Dec").
+ */
+export function formatRelativeDay(date: Date, now: Date, language: Language = "en"): string {
+  const text = TEXTS[language];
+  const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((startOf(date) - startOf(now)) / (24 * 60 * 60 * 1000));
+  if (days === 0) return `${text.today} ${formatTime(date)}`;
+  if (days === 1) return text.tomorrow;
+  if (days > 1 && days < 7) return text.weekdays[date.getDay()];
+  return `${date.getDate()} ${text.months[date.getMonth()]}`;
 }
 
 /** A duration in hours as text, e.g. "45 min", "3 h 20 min", "2 d 5 h". */
@@ -99,6 +119,16 @@ export function formatHours(hours: number, language: Language = "en"): string {
   return `${String(Number(hours.toFixed(2))).replace(".", text.decimal)} ${text.hour}`;
 }
 
+/** Compact workload for small spaces such as rings: "6h", "1.5h", "30m" (Turkish: "6sa", "1,5sa", "30dk"). */
+export function formatHoursShort(hours: number, language: Language = "en"): string {
+  const text = TEXTS[language];
+  const short = language === "en" ? { hour: "h", minute: "m" } : { hour: text.hour, minute: text.minute };
+  if (hours <= 0) return `0${short.hour}`;
+  if (hours < 1) return `${Math.max(1, Math.round(hours * 60))}${short.minute}`;
+  const rounded = hours >= 10 ? Math.round(hours) : Math.round(hours * 2) / 2;
+  return `${String(rounded).replace(".", text.decimal)}${short.hour}`;
+}
+
 /** A number with the language's decimal sign, e.g. 0.75 -> "0,75" in Turkish. */
 export function formatNumber(value: number, digits: number, language: Language = "en"): string {
   return value.toFixed(digits).replace(".", TEXTS[language].decimal);
@@ -124,7 +154,9 @@ export interface Formatters {
   duration: (hours: number) => string;
   remaining: (remainingHours: number) => string;
   hours: (hours: number) => string;
+  hoursShort: (hours: number) => string;
   number: (value: number, digits: number) => string;
+  relativeDay: (date: Date, now: Date) => string;
 }
 
 function build(language: Language): Formatters {
@@ -136,7 +168,9 @@ function build(language: Language): Formatters {
     duration: (hours) => formatDuration(hours, language),
     remaining: (hours) => formatRemaining(hours, language),
     hours: (hours) => formatHours(hours, language),
+    hoursShort: (hours) => formatHoursShort(hours, language),
     number: (value, digits) => formatNumber(value, digits, language),
+    relativeDay: (date, now) => formatRelativeDay(date, now, language),
   };
 }
 

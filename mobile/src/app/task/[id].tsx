@@ -2,74 +2,114 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { router, useLocalSearchParams } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import Animated from "react-native-reanimated";
 
 import { Button } from "@/components/Button";
-import { Card } from "@/components/Card";
-import { Heading } from "@/components/Heading";
-import { LogTimeModal } from "@/components/LogTimeModal";
-import { Page } from "@/components/Page";
-import { ProgressBar } from "@/components/ProgressBar";
-import { TaskForm } from "@/components/TaskForm";
+import { CategoryTile } from "@/components/CategoryTile";
+import { Chip } from "@/components/Chip";
+import { Ring } from "@/components/Ring";
+import { Sheet } from "@/components/Sheet";
+import { Title } from "@/components/Title";
+import { UrgencyMark } from "@/components/UrgencyMark";
 import { listSessions, type WorkSession } from "@/db/sessions";
-import { getSettings } from "@/db/settings";
-import { getTask, listCategories, type Category, type Task } from "@/db/tasks";
+import { getFocusSession } from "@/db/settings";
+import { getTask, type Task } from "@/db/tasks";
+import { useTaskData } from "@/hooks/useTaskData";
 import { useI18n } from "@/i18n";
 import { plannedWork, remainingWork } from "@/logic/priority";
-import { completeTask, deleteTask, logWork, removeSession, saveTask } from "@/services/taskService";
 import { hapticLight, hapticSuccess } from "@/services/haptics";
-import { fonts, useColors, type Palette } from "@/theme/colors";
+import { completeTask, deleteTask, logWork, removeSession, restoreTask } from "@/services/taskService";
+import { fonts, radius, useColors } from "@/theme/colors";
+import { fadeIn } from "@/theme/motion";
+import type { IconName } from "@/theme/icons";
 
-/** Screen for editing a task, logging time on it, completing or deleting it. */
-export default function EditTaskScreen() {
+/** Quick amounts for logging time by hand, in hours. */
+const QUICK_LOG = [0.25, 0.5, 1, 1.5, 2] as const;
+
+/**
+ * Details of one task in a sheet: a ring with the progress, the deadline and
+ * the work left, and four round actions (start the focus timer, log time,
+ * edit, mark as done). Logged sessions and deleting are one tap further.
+ */
+export default function TaskDetailSheet() {
   const db = useSQLiteContext();
   const colors = useColors();
-  const { t, f } = useI18n();
+  const { t, f, category } = useI18n();
   const { id } = useLocalSearchParams<{ id: string }>();
-
+  const data = useTaskData();
   const [task, setTask] = useState<Task | null | undefined>(undefined);
-  const [categories, setCategories] = useState<Category[]>([]);
   const [sessions, setSessions] = useState<WorkSession[]>([]);
   const [logging, setLogging] = useState(false);
-  const [margin, setMargin] = useState(0);
+  const [showHistory, setShowHistory] = useState(false);
+  const [logged, setLogged] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     const taskId = Number(id);
-    const [loadedTask, loadedSessions, settings] = await Promise.all([
-      getTask(db, taskId),
-      listSessions(db, taskId),
-      getSettings(db),
-    ]);
+    const [loadedTask, loadedSessions] = await Promise.all([getTask(db, taskId), listSessions(db, taskId)]);
     setTask(loadedTask);
     setSessions(loadedSessions);
-    setMargin(settings.safetyMargin);
   }, [db, id]);
 
   useEffect(() => {
-    load();
-    listCategories(db).then(setCategories);
-  }, [db, load]);
+    void load();
+  }, [load]);
 
-  if (task === undefined) {
-    return (
-      <Page style={styles.center}>
-        <ActivityIndicator accessibilityLabel={t("edit.loading")} />
-      </Page>
-    );
-  }
-
+  if (task === undefined) return <Sheet>{null}</Sheet>;
   if (task === null) {
     return (
-      <Page style={styles.center}>
-        <Text style={{ color: colors.text, fontFamily: fonts.regular }}>{t("edit.missing")}</Text>
-      </Page>
+      <Sheet tik={{ pose: "worried" }}>
+        <Title size={32}>{t("edit.missing")}</Title>
+      </Sheet>
     );
   }
 
   const current = task;
+  const margin = data.settings.safetyMargin;
+  const total = plannedWork(current.estimatedHours, margin);
+  const left = remainingWork(current.estimatedHours, current.loggedHours, margin);
+  const percent = current.status === "completed" ? 100 : Math.round(total > 0 ? (1 - left / total) * 100 : 0);
+  const priority = data.ranked.find((r) => r.id === current.id)?.priority;
+  const state = priority?.state ?? "normal";
+  const active = current.status === "active";
+  const pose = !active ? "cheer" : state === "overdue" ? "worried" : "point";
+  // "Today 18:00" already has the time; other days get it added ("Thu · 23:59").
+  const day = f.relativeDay(current.deadline, data.now);
+  const deadlineLabel = /\d\d:\d\d$/.test(day) ? day : `${day} · ${f.time(current.deadline)}`;
+
+  async function start() {
+    const open = await getFocusSession(db);
+    if (open && open.taskId !== current.id) {
+      const other = data.titles.get(open.taskId) ?? t("task.fallbackTitle");
+      Alert.alert(t("detail.otherFocus.title"), t("detail.otherFocus.body", { title: other }), [
+        { text: t("common.cancel"), style: "cancel" },
+        {
+          text: t("detail.otherFocus.open"),
+          onPress: () => router.replace({ pathname: "/focus/[id]", params: { id: String(open.taskId) } }),
+        },
+      ]);
+      return;
+    }
+    hapticLight();
+    router.replace({ pathname: "/focus/[id]", params: { id: String(current.id) } });
+  }
+
+  async function log(hours: number) {
+    hapticSuccess();
+    await logWork(db, current.id, hours);
+    setLogging(false);
+    setLogged(hours);
+    await Promise.all([load(), data.reload()]);
+  }
+
+  async function complete() {
+    hapticSuccess();
+    await completeTask(db, current);
+    router.back();
+  }
 
   function confirmDelete() {
-    Alert.alert(t("delete.title"), t("delete.body.withTime", { title: current.title }), [
+    Alert.alert(t("delete.title"), t(sessions.length > 0 ? "delete.body.withTime" : "delete.body", { title: current.title }), [
       { text: t("common.cancel"), style: "cancel" },
       {
         text: t("common.delete"),
@@ -87,168 +127,255 @@ export default function EditTaskScreen() {
       t("edit.removeSession.title"),
       t("edit.removeSession.body", { hours: f.hours(session.hours), date: f.dateTime(session.loggedAt) }),
       [
-      { text: t("common.cancel"), style: "cancel" },
-      {
-        text: t("edit.remove"),
-        style: "destructive",
-        onPress: async () => {
-          await removeSession(db, session.id);
-          await load();
+        { text: t("common.cancel"), style: "cancel" },
+        {
+          text: t("edit.remove"),
+          style: "destructive",
+          onPress: async () => {
+            await removeSession(db, session.id);
+            await Promise.all([load(), data.reload()]);
+          },
         },
-      },
       ],
     );
   }
 
   return (
-    <>
-      <TaskForm
-        key={current.id}
-        categories={categories}
-        initial={{
-          title: current.title,
-          description: current.description,
-          categoryId: current.categoryId,
-          deadline: current.deadline,
-          estimatedHours: current.estimatedHours,
-          urgent: current.urgent,
-        }}
-        submitLabel={t("edit.save")}
-        onSubmit={async (input) => {
-          await saveTask(db, input, current);
-          hapticSuccess();
-          router.back();
-        }}
-        header={
-          current.status === "active" ? (
-            <Progress
-              task={current}
-              sessions={sessions}
-              margin={margin}
-              colors={colors}
-              onLog={() => setLogging(true)}
-              onRemove={confirmRemoveSession}
+    <Sheet tik={{ pose }}>
+      <View style={styles.header}>
+        <CategoryTile category={current.categoryName} size={46} />
+        <Text style={[styles.category, { color: colors.textMuted }]}>{category(current.categoryName)}</Text>
+        {active && <UrgencyMark state={state} urgent={current.urgent} size={32} labeled />}
+      </View>
+      <Title size={38} numberOfLines={3}>
+        {current.title}
+      </Title>
+
+      <View style={styles.middle}>
+        <Ring size={126} stroke={11} progress={percent / 100} color={active ? undefined : colors.success}>
+          <Text style={[styles.percent, { color: colors.text }]}>{percent}%</Text>
+        </Ring>
+        <View style={styles.facts}>
+          <Chip
+            icon={state === "overdue" ? "alert-circle" : "flag-outline"}
+            iconColor={state === "overdue" ? colors.overdue : undefined}
+            label={deadlineLabel}
+            accessibilityLabel={t("detail.deadline.a11y", { date: f.dateTime(current.deadline) })}
+          />
+          {active && (
+            <Chip icon="hourglass-outline" label={f.hours(left)} accessibilityLabel={t("detail.left.a11y", { hours: f.hours(left) })} />
+          )}
+          <Chip
+            icon="checkmark-circle-outline"
+            label={`${f.hours(current.loggedHours)} / ${f.hours(total)}`}
+            accessibilityLabel={t("detail.logged.a11y", { logged: f.hours(current.loggedHours), total: f.hours(total) })}
+          />
+        </View>
+      </View>
+
+      {logged !== null && (
+        <Animated.View entering={fadeIn}>
+          <Chip icon="checkmark" label={`+${f.hours(logged)}`} style={styles.alignStart} accessibilityLabel={t("detail.logged.toast", { hours: f.hours(logged) })} />
+        </Animated.View>
+      )}
+
+      {active ? (
+        <View style={styles.actions}>
+          <Action icon="play" label={t("detail.start")} primary onPress={start} />
+          <Action icon="add-circle-outline" label={t("detail.log")} onPress={() => setLogging(!logging)} selected={logging} />
+          <Action icon="pencil" label={t("detail.edit")} onPress={() => router.replace({ pathname: "/task/edit/[id]", params: { id: String(current.id) } })} />
+          <Action icon="checkmark-done" label={t("detail.done")} onPress={complete} />
+        </View>
+      ) : (
+        <Button
+          variant="primary"
+          size="lg"
+          icon="arrow-undo"
+          label={t("completed.restore")}
+          onPress={async () => {
+            await restoreTask(db, current);
+            hapticSuccess();
+            await Promise.all([load(), data.reload()]);
+          }}
+        />
+      )}
+
+      {logging && (
+        <Animated.View entering={fadeIn} style={styles.quick}>
+          {QUICK_LOG.map((hours) => (
+            <Chip
+              key={hours}
+              label={`+${f.hoursShort(hours)}`}
+              onPress={() => log(hours)}
+              accessibilityLabel={t("log.quick.a11y", { hours: f.hours(hours) })}
             />
-          ) : undefined
-        }
-        footer={
-          <>
-            <Button
-              label={t("edit.markDone")}
-              icon="checkmark-circle-outline"
-              onPress={async () => {
-                hapticSuccess();
-                await completeTask(db, current);
-                router.back();
-              }}
-            />
-            <Button label={`✗ ${t("edit.delete")}`} icon="trash-outline" variant="danger" onPress={confirmDelete} />
-          </>
-        }
-      />
-      <LogTimeModal
-        taskTitle={logging ? current.title : null}
-        onCancel={() => setLogging(false)}
-        onSave={async (hours) => {
-          hapticLight();
-          await logWork(db, current.id, hours);
-          setLogging(false);
-          await load();
-        }}
-      />
-    </>
+          ))}
+        </Animated.View>
+      )}
+
+      {!!current.description && (
+        <View style={[styles.note, { backgroundColor: colors.surfaceRaised }]}>
+          <Ionicons name="document-text-outline" size={18} color={colors.textMuted} />
+          <Text style={[styles.noteText, { color: colors.text }]}>{current.description}</Text>
+        </View>
+      )}
+
+      <View style={styles.footer}>
+        {sessions.length > 0 && (
+          <Chip
+            icon={showHistory ? "chevron-up" : "time-outline"}
+            label={`${t("detail.history")} · ${sessions.length}`}
+            tone="soft"
+            onPress={() => setShowHistory(!showHistory)}
+          />
+        )}
+        <Chip icon="trash-outline" iconColor={colors.error} onPress={confirmDelete} accessibilityLabel={t("edit.delete")} />
+      </View>
+
+      {showHistory &&
+        sessions.map((session) => (
+          <View key={session.id} style={[styles.session, { borderColor: colors.border }]}>
+            <Text style={[styles.sessionDate, { color: colors.textMuted }]}>{f.dateTime(session.loggedAt)}</Text>
+            <Text style={[styles.sessionHours, { color: colors.text }]}>{f.hours(session.hours)}</Text>
+            <Pressable
+              onPress={() => confirmRemoveSession(session)}
+              accessibilityRole="button"
+              accessibilityLabel={t("edit.remove.a11y", { hours: f.hours(session.hours), date: f.dateTime(session.loggedAt) })}
+              hitSlop={10}
+            >
+              <Ionicons name="close-circle" size={24} color={colors.textMuted} />
+            </Pressable>
+          </View>
+        ))}
+    </Sheet>
   );
 }
 
-/** Progress box: logged time, remaining work and the list of work sessions. */
-function Progress({
-  task,
-  sessions,
-  margin,
-  colors,
-  onLog,
-  onRemove,
+/** A round action button with a one-word label under it. */
+function Action({
+  icon,
+  label,
+  onPress,
+  primary,
+  selected,
 }: {
-  task: Task;
-  sessions: WorkSession[];
-  margin: number;
-  colors: Palette;
-  onLog: () => void;
-  onRemove: (session: WorkSession) => void;
+  icon: IconName;
+  label: string;
+  onPress: () => void;
+  primary?: boolean;
+  selected?: boolean;
 }) {
-  const { t, f } = useI18n();
-  const total = plannedWork(task.estimatedHours, margin);
-  const left = remainingWork(task.estimatedHours, task.loggedHours, margin);
-  const marginNote =
-    margin > 0
-      ? ` (${t("edit.marginNote", { hours: f.hours(task.estimatedHours), percent: Math.round(margin * 100) })})`
-      : "";
-  const done = total > 0 ? Math.min(1, task.loggedHours / total) : 0;
-  const percent = Math.round(done * 100);
-
+  const colors = useColors();
   return (
-    <Card style={styles.progress}>
-      <Heading icon="stats-chart-outline" title={t("edit.progress", { percent })} />
-      <ProgressBar value={done} accessibilityLabel={t("edit.progress", { percent })} height={12} />
-      <Text style={[styles.text, { color: colors.textMuted }]}>
-        {t("edit.logged", { logged: f.hours(task.loggedHours), total: f.hours(total) })}
-        {marginNote}.
-      </Text>
-      <Text style={[styles.text, { color: colors.text, fontFamily: fonts.semibold }]}>
-        {left > 0 ? t("edit.workLeft", { hours: f.hours(left) }) : `✓ ${t("edit.workDone")}`}
-      </Text>
-      <Button label={t("log.title")} icon="timer-outline" onPress={onLog} />
-
-      {sessions.length > 0 && (
-        <View style={styles.sessions}>
-          <Text style={[styles.text, { color: colors.textMuted, fontFamily: fonts.semibold }]}>{t("edit.sessions")}</Text>
-          {sessions.map((session) => (
-            <View key={session.id} style={[styles.sessionRow, { borderColor: colors.border }]}>
-              <Ionicons name="checkmark-circle-outline" size={16} color={colors.textMuted} />
-              <Text style={[styles.text, { color: colors.text, flex: 1 }]}>
-                {f.dateTime(session.loggedAt)} · {f.hours(session.hours)}
-              </Text>
-              <Pressable
-                onPress={() => onRemove(session)}
-                accessibilityRole="button"
-                accessibilityLabel={t("edit.remove.a11y", {
-                  hours: f.hours(session.hours),
-                  date: f.dateTime(session.loggedAt),
-                })}
-                hitSlop={10}
-              >
-                <Text style={[styles.text, { color: colors.error, fontFamily: fonts.semibold }]}>✗ {t("edit.remove")}</Text>
-              </Pressable>
-            </View>
-          ))}
-        </View>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={styles.action}>
+      {({ pressed }) => (
+        <>
+          <View
+            style={[
+              styles.actionCircle,
+              {
+                backgroundColor: primary || selected ? colors.primary : colors.surfaceRaised,
+                borderColor: primary || selected ? colors.primaryEdge : colors.border,
+              },
+              pressed && { transform: [{ scale: 0.94 }] },
+            ]}
+          >
+            <Ionicons name={icon} size={28} color={primary || selected ? colors.primaryText : colors.text} />
+          </View>
+          <Text style={[styles.actionLabel, { color: colors.text }]} numberOfLines={1}>
+            {label}
+          </Text>
+        </>
       )}
-    </Card>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  center: {
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 24,
-  },
-  progress: {
-    marginBottom: 4,
-  },
-  text: {
-    fontSize: 14,
-    fontFamily: fonts.regular,
-  },
-  sessions: {
-    gap: 6,
-    marginTop: 4,
-  },
-  sessionRow: {
+  header: {
     flexDirection: "row",
     alignItems: "center",
+    gap: 10,
+    paddingRight: 96,
+  },
+  category: {
+    flex: 1,
+    fontSize: 15,
+    fontFamily: fonts.bold,
+  },
+  middle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 18,
+  },
+  percent: {
+    fontSize: 30,
+    fontFamily: fonts.heavy,
+  },
+  facts: {
+    flex: 1,
     gap: 8,
-    borderTopWidth: 1,
-    paddingTop: 8,
+    alignItems: "flex-start",
+  },
+  alignStart: {
+    alignSelf: "flex-start",
+  },
+  actions: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
+  action: {
+    alignItems: "center",
+    gap: 6,
+    width: 76,
+  },
+  actionCircle: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    borderWidth: 2,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  actionLabel: {
+    fontSize: 13,
+    fontFamily: fonts.bold,
+  },
+  quick: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  note: {
+    flexDirection: "row",
+    gap: 10,
+    padding: 14,
+    borderRadius: radius.lg,
+  },
+  noteText: {
+    flex: 1,
+    fontSize: 15,
+    fontFamily: fonts.regular,
+    lineHeight: 21,
+  },
+  footer: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
+  session: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+  },
+  sessionDate: {
+    flex: 1,
+    fontSize: 14,
+    fontFamily: fonts.semibold,
+  },
+  sessionHours: {
+    fontSize: 15,
+    fontFamily: fonts.heavy,
   },
 });

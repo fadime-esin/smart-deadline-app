@@ -10,10 +10,14 @@ if not exist "node_modules" (
     if errorlevel 1 exit /b 1
 )
 
-rem Handwriting font used for headings (added with the School theme).
-if not exist "node_modules\@expo-google-fonts\patrick-hand" (
-    echo [..] Installing a new package ^(the handwriting font^)...
-    call npm install @expo-google-fonts/patrick-hand
+rem Font and drawing package added with the redesign.
+rem They are listed in package.json, so "npm install" adds whatever is missing.
+set MISSING=
+if not exist "node_modules\@expo-google-fonts\lexend" set MISSING=1
+if not exist "node_modules\react-native-svg" set MISSING=1
+if defined MISSING (
+    echo [..] Installing new packages ^(font and drawing^)...
+    call npm install
     if errorlevel 1 exit /b 1
 )
 

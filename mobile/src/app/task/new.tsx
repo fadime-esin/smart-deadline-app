@@ -2,6 +2,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { useEffect, useState } from "react";
 
+import { Sheet } from "@/components/Sheet";
 import { TaskForm } from "@/components/TaskForm";
 import { listCategories, type Category } from "@/db/tasks";
 import { useI18n } from "@/i18n";
@@ -9,7 +10,7 @@ import { hapticSuccess } from "@/services/haptics";
 import { saveTask } from "@/services/taskService";
 
 /**
- * Reads an optional "YYYY-MM-DD" date (e.g. the day selected in the calendar)
+ * Reads an optional "YYYY-MM-DD" date (e.g. a day chosen in the week view)
  * and returns that day at 23:59, or undefined if it is missing, invalid or
  * already over.
  */
@@ -20,11 +21,11 @@ function deadlineFromParam(value: string | undefined): Date | undefined {
   return date.getTime() > Date.now() ? date : undefined;
 }
 
-/** Screen for adding a new task. */
-export default function NewTaskScreen() {
+/** Sheet for adding a new task ("+" in the dock; a long press starts it as urgent). */
+export default function NewTaskSheet() {
   const db = useSQLiteContext();
   const { t } = useI18n();
-  const { date } = useLocalSearchParams<{ date?: string }>();
+  const { date, urgent } = useLocalSearchParams<{ date?: string; urgent?: string }>();
   const [categories, setCategories] = useState<Category[]>([]);
 
   useEffect(() => {
@@ -32,15 +33,19 @@ export default function NewTaskScreen() {
   }, [db]);
 
   return (
-    <TaskForm
-      categories={categories}
-      initialDeadline={deadlineFromParam(date)}
-      submitLabel={t("form.save")}
-      onSubmit={async (input) => {
-        await saveTask(db, input);
-        hapticSuccess();
-        router.back();
-      }}
-    />
+    <Sheet tik={{ pose: "point" }}>
+      <TaskForm
+        heading={t(urgent === "1" ? "screen.urgentTask" : "screen.newTask")}
+        categories={categories}
+        initialDeadline={deadlineFromParam(date)}
+        initialUrgent={urgent === "1"}
+        submitLabel={t("form.add")}
+        onSubmit={async (input) => {
+          await saveTask(db, input);
+          hapticSuccess();
+          router.back();
+        }}
+      />
+    </Sheet>
   );
 }

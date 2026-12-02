@@ -1,187 +1,418 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
-import { useSQLiteContext } from "expo-sqlite";
-import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useEffect, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import Animated from "react-native-reanimated";
 
-import { AddTaskButton } from "@/components/AddTaskButton";
-import { Card } from "@/components/Card";
-import { Greeting } from "@/components/Greeting";
-import { Heading } from "@/components/Heading";
-import { LogTimeModal } from "@/components/LogTimeModal";
-import { Page } from "@/components/Page";
-import { TaskCard } from "@/components/TaskCard";
-import { TodayPlan } from "@/components/TodayPlan";
-import type { Task } from "@/db/tasks";
-import { useTaskData } from "@/hooks/useTaskData";
-import { useI18n } from "@/i18n";
-import { hapticLight, hapticSuccess } from "@/services/haptics";
-import { completeTask, logWork } from "@/services/taskService";
+import { Button } from "@/components/Button";
+import { Chip } from "@/components/Chip";
+import { Ring } from "@/components/Ring";
+import { Screen } from "@/components/Screen";
+import { Tik, type TikPose } from "@/components/Tik";
+import { Title } from "@/components/Title";
+import { TourTarget } from "@/components/Tour";
+import { UrgencyMark } from "@/components/UrgencyMark";
+import { useTaskData, type RankedTask } from "@/hooks/useTaskData";
+import { useI18n, type TranslationKey } from "@/i18n";
+import { elapsedMs, formatClock, isRunning } from "@/logic/focus";
+import { hapticLight } from "@/services/haptics";
 import { fonts, radius, useColors } from "@/theme/colors";
+import { fadeIn } from "@/theme/motion";
 
-/** When nothing needs attention, the Today tab still shows this many top tasks. */
-const TOP_TASKS = 3;
+/** Weekday keys Monday first (values are Date.getDay() indexes). */
+const WEEK: TranslationKey[] = [
+  "weekday.short.1",
+  "weekday.short.2",
+  "weekday.short.3",
+  "weekday.short.4",
+  "weekday.short.5",
+  "weekday.short.6",
+  "weekday.short.0",
+];
+
+function greetingKey(hour: number): TranslationKey {
+  if (hour < 5) return "greeting.night";
+  if (hour < 12) return "greeting.morning";
+  if (hour < 18) return "greeting.afternoon";
+  return "greeting.evening";
+}
+
+const openTask = (id: number) => router.push({ pathname: "/task/[id]", params: { id: String(id) } });
+const openFocus = (id: number) => router.push({ pathname: "/focus/[id]", params: { id: String(id) } });
 
 /**
- * Today tab: only what matters now - the greeting, today's plan (urgent tasks
- * first, then Earliest Deadline First), and the tasks that need attention
- * (Urgent, Overdue, Critical, At Risk). The full list lives in the Tasks tab.
+ * Focus tab, the home screen: ONE thing to do now. A big card shows the task
+ * the plan gives the first working time today (urgent tasks first, then the
+ * nearest deadline) with a Start button for the focus timer. Everything else
+ * is small: the week's study days, the streak, the next tasks as chips, and
+ * a warning chip when the workload does not fit.
  */
-export default function TodayScreen() {
-  const db = useSQLiteContext();
+export default function FocusScreen() {
   const colors = useColors();
-  const { t } = useI18n();
-  const insets = useSafeAreaInsets();
+  const { t, f } = useI18n();
   const data = useTaskData();
-  const [logging, setLogging] = useState<Task | null>(null);
+  const { ranked, plan, now, focus, advice } = data;
+  const byId = new Map(ranked.map((task) => [task.id, task]));
 
-  const { ranked, plan } = data;
-  const attention = ranked.filter((task) => task.urgent || task.priority.state !== "normal");
-  const shown = attention.length > 0 ? attention : ranked.slice(0, TOP_TASKS);
-  const plannedToday = plan.days[0].allocations.reduce((sum, a) => sum + a.hours, 0);
-  const overdueCount = ranked.filter((task) => task.priority.state === "overdue").length;
+  const today = plan.days[0];
+  const planned = today.allocations.filter((a) => byId.has(a.taskId));
+  const hero = focus ? byId.get(focus.taskId) : planned[0] ? byId.get(planned[0].taskId) : undefined;
+  const plannedFor = (id: number) => today.allocations.find((a) => a.taskId === id)?.hours ?? 0;
+  const overdue = ranked.filter((task) => task.priority.state === "overdue");
+  const next = (planned.length > 0 ? planned.map((a) => byId.get(a.taskId)!) : ranked)
+    .filter((task) => task.id !== hero?.id && task.priority.state !== "overdue")
+    .slice(0, 3);
 
-  const openTask = (id: number) => router.push({ pathname: "/task/[id]", params: { id: String(id) } });
+  const name = data.settings.userName.trim();
+  const greeting = t(greetingKey(now.getHours()));
 
-  async function handleComplete(task: Task) {
-    hapticSuccess();
-    await completeTask(db, task);
-    await data.reload();
+  let pose: TikPose = "point";
+  let say = t("tik.start");
+  if (!data.loaded) {
+    say = "";
+  } else if (ranked.length === 0) {
+    pose = "wave";
+    say = t("tik.empty");
+  } else if (focus) {
+    pose = "read";
+    say = t("tik.focus");
+  } else if (!hero) {
+    pose = data.time.workedToday > 0 ? "cheer" : "sleep";
+    say = t(data.time.workedToday > 0 ? "tik.doneToday" : "tik.free");
+  } else if (hero.urgent) {
+    say = t("tik.urgent");
   }
 
   return (
-    <Page>
-      <ScrollView contentContainerStyle={[styles.content, { paddingTop: insets.top + 12 }]}>
-        <Greeting
-          now={data.now}
-          name={data.settings.userName}
-          activeCount={ranked.length}
-          overdueCount={overdueCount}
-          urgentCount={data.urgentIds.size}
-          plannedToday={plannedToday}
+    <Screen scroll dock safeTop>
+      <View style={styles.header}>
+        <Title size={36} underline={false} style={styles.greeting} numberOfLines={2}>
+          {name ? t("greeting.withName", { greeting, name }) : greeting}
+        </Title>
+        <TourTarget id="focus.streak">
+          <Chip
+            icon="flame"
+            iconColor={data.streak > 0 ? "#f08a24" : colors.textMuted}
+            label={String(data.streak)}
+            accessibilityLabel={t("streak.a11y", { count: data.streak })}
+          />
+        </TourTarget>
+        <TourTarget id="focus.settings">
+          <Chip
+            icon="settings-outline"
+            onPress={() => router.push("/settings")}
+            accessibilityLabel={t("screen.settings")}
+          />
+        </TourTarget>
+      </View>
+
+      <TourTarget id="focus.week">
+        <View
+          style={styles.week}
+          accessible
+          accessibilityLabel={t("week.studied.a11y", {
+            days:
+              WEEK.filter((_, i) => data.week[i])
+                .map((key) => t(key))
+                .join(", ") || "-",
+          })}
+        >
+          {WEEK.map((key, index) => {
+            const isToday = (now.getDay() + 6) % 7 === index;
+            const studied = data.week[index];
+            return (
+              <View key={key} style={styles.day}>
+                <Text style={[styles.dayLetter, { color: isToday ? colors.text : colors.textMuted }]}>{t(key)}</Text>
+                <View
+                  style={[
+                    styles.dot,
+                    {
+                      backgroundColor: studied ? colors.ring : colors.ringTrack,
+                    },
+                    isToday && {
+                      borderColor: colors.primary,
+                      borderWidth: 3,
+                      backgroundColor: studied ? colors.ring : colors.primary,
+                    },
+                  ]}
+                >
+                  {studied && <Ionicons name="checkmark" size={12} color={colors.background} />}
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      </TourTarget>
+
+      {overdue.length > 0 && (
+        <Chip
+          tone="danger"
+          icon="warning"
+          label={t("focus.overdue", { count: overdue.length })}
+          onPress={() => router.push("/tasks")}
+          style={styles.alignStart}
         />
+      )}
 
-        {data.loaded && ranked.length === 0 ? (
-          <View style={styles.empty}>
-            <View style={[styles.emptyIcon, { backgroundColor: colors.accentSoft }]}>
-              <Ionicons name="school-outline" size={36} color={colors.accent} />
-            </View>
-            <Text style={[styles.emptyTitle, { color: colors.text }]}>{t("today.empty.title")}</Text>
-            <Text style={[styles.emptyText, { color: colors.textMuted }]}>{t("today.empty.text")}</Text>
-          </View>
-        ) : (
-          <>
-            <TodayPlan
-              today={plan.days[0]}
-              workedToday={data.time.workedToday}
-              advice={data.advice}
-              titles={data.titles}
-              urgentIds={data.urgentIds}
-              hasTasks={ranked.length > 0}
-              onOpenTask={openTask}
-              onOpenSettings={() => router.push("/settings")}
+      <TourTarget id="focus.hero" style={styles.heroArea}>
+        <Tik
+          pose={pose}
+          size={pose === "point" || pose === "read" ? 112 : 132}
+          say={say || undefined}
+          style={styles.tik}
+        />
+        {hero ? (
+          <HeroCard task={hero} plannedToday={plannedFor(hero.id)} running={focus?.taskId === hero.id ? focus : null} />
+        ) : data.loaded && ranked.length === 0 ? (
+          <Animated.View
+            entering={fadeIn}
+            style={[styles.emptyCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
+          >
+            <Button
+              variant="primary"
+              size="lg"
+              icon="add"
+              label={t("task.add")}
+              onPress={() => router.push("/task/new")}
             />
+          </Animated.View>
+        ) : null}
+      </TourTarget>
 
-            <View style={styles.sectionHeader}>
-              <Heading
-                title={attention.length > 0 ? t("today.attention") : t("today.top")}
-                right={
-                  <Pressable onPress={() => router.push("/tasks")} accessibilityRole="button" hitSlop={8}>
-                    <Text style={[styles.link, { color: colors.accent }]}>
-                      {t("today.all", { count: ranked.length })} ›
-                    </Text>
-                  </Pressable>
-                }
-              />
-            </View>
+      {advice.length > 0 && (
+        <Chip
+          tone="danger"
+          icon="alert-circle"
+          label={t("focus.overload", {
+            hours: f.hoursShort(advice.reduce((sum, a) => sum + a.hoursShort, 0)),
+            day: f.relativeDay(advice[0].deadline, now),
+          })}
+          accessibilityLabel={t("focus.overload.a11y", {
+            hours: f.hours(advice.reduce((sum, a) => sum + a.hoursShort, 0)),
+          })}
+          onPress={() => router.push("/week")}
+          style={styles.alignStart}
+        />
+      )}
 
-            {attention.length === 0 && ranked.length > 0 && (
-              <Card style={styles.allGood}>
-                <Ionicons name="ribbon-outline" size={22} color={colors.accent} />
-                <Text style={[styles.allGoodText, { color: colors.text }]}>✓ {t("today.onTrack")}</Text>
-              </Card>
-            )}
-
-            {shown.map((task) => (
-              <TaskCard
+      {next.length > 0 && (
+        <View style={styles.nextBlock}>
+          <Title size={24} underline sparks={false}>
+            {t("focus.next")}
+          </Title>
+          <View style={styles.nextRow}>
+            {next.map((task) => (
+              <Chip
                 key={task.id}
-                task={task}
-                priority={task.priority}
-                workLeft={task.workLeft}
-                workTotal={task.workTotal}
-                onOpen={() => openTask(task.id)}
-                onComplete={() => handleComplete(task)}
-                onLog={() => setLogging(task)}
+                label={task.title}
+                right={<UrgencyMark state={task.priority.state} urgent={task.urgent} size={24} />}
+                onPress={() => openTask(task.id)}
+                style={styles.nextChip}
+                accessibilityLabel={`${task.title}, ${t(`urgency.${task.priority.state}`)}`}
               />
             ))}
-          </>
-        )}
-      </ScrollView>
+          </View>
+        </View>
+      )}
+    </Screen>
+  );
+}
 
-      <AddTaskButton />
+/** The one task to work on now, with its ring and the Start (or Continue) button. */
+function HeroCard({
+  task,
+  plannedToday,
+  running,
+}: {
+  task: RankedTask;
+  plannedToday: number;
+  running: ReturnType<typeof useTaskData>["focus"];
+}) {
+  const colors = useColors();
+  const { t, f, category } = useI18n();
+  const [clock, setClock] = useState(() => new Date());
+  const done = task.workTotal > 0 ? 1 - task.workLeft / task.workTotal : 0;
 
-      <LogTimeModal
-        taskTitle={logging?.title ?? null}
-        onCancel={() => setLogging(null)}
-        onSave={async (hours) => {
-          if (!logging) return;
-          hapticLight();
-          await logWork(db, logging.id, hours);
-          setLogging(null);
-          await data.reload();
-        }}
-      />
-    </Page>
+  // A running session shows its live time.
+  useEffect(() => {
+    if (!running || !isRunning(running)) return;
+    const timer = setInterval(() => setClock(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, [running]);
+
+  return (
+    <Animated.View
+      entering={fadeIn}
+      style={[styles.hero, { backgroundColor: colors.primarySoft, borderColor: colors.primary }]}
+    >
+      <Pressable
+        onPress={() => openTask(task.id)}
+        accessibilityRole="button"
+        accessibilityLabel={t("focus.hero.a11y", {
+          title: task.title,
+          category: category(task.categoryName),
+          level: t(`urgency.${task.priority.state}`),
+        })}
+        style={styles.heroTop}
+      >
+        <Title size={38} underline numberOfLines={2}>
+          {task.title}
+        </Title>
+        <UrgencyMark state={task.priority.state} urgent={task.urgent} size={34} labeled />
+      </Pressable>
+
+      <View style={styles.heroMiddle}>
+        <Ring size={132} stroke={11} progress={done}>
+          {running ? (
+            <>
+              <Text style={[styles.ringBig, { color: colors.text }]}>{formatClock(elapsedMs(running, clock))}</Text>
+              <Text style={[styles.ringSmall, { color: colors.textMuted }]}>
+                {isRunning(running) ? t("focus.running") : t("focus.paused")}
+              </Text>
+            </>
+          ) : (
+            <>
+              <Text style={[styles.ringBig, { color: colors.text }]}>
+                {f.hoursShort(plannedToday || task.workLeft)}
+              </Text>
+              <Text style={[styles.ringSmall, { color: colors.textMuted }]}>
+                {plannedToday > 0 ? t("focus.today") : t("focus.left")}
+              </Text>
+            </>
+          )}
+        </Ring>
+        <View style={styles.facts}>
+          <Chip
+            icon="hourglass-outline"
+            label={f.hoursShort(task.workLeft)}
+            accessibilityLabel={t("detail.left.a11y", {
+              hours: f.hours(task.workLeft),
+            })}
+          />
+          <Chip
+            icon="flag-outline"
+            label={f.relativeDay(task.deadline, new Date())}
+            accessibilityLabel={t("detail.deadline.a11y", {
+              date: f.dateTime(task.deadline),
+            })}
+          />
+        </View>
+      </View>
+
+      <View style={styles.actions}>
+        <Button
+          variant="primary"
+          size="lg"
+          icon={running ? "play-forward" : "play"}
+          label={running ? t("focus.continue") : t("focus.start")}
+          onPress={() => {
+            hapticLight();
+            openFocus(task.id);
+          }}
+          style={styles.flex}
+        />
+        <Button
+          size="lg"
+          icon="ellipsis-horizontal"
+          onPress={() => openTask(task.id)}
+          accessibilityLabel={t("focus.more.a11y")}
+        />
+      </View>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  content: {
-    paddingHorizontal: 16,
-    paddingBottom: 96,
-    gap: 14,
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
   },
-  sectionHeader: {
+  greeting: {
+    flex: 1,
+  },
+  week: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingHorizontal: 4,
+  },
+  day: {
+    alignItems: "center",
+    gap: 6,
+  },
+  dayLetter: {
+    fontSize: 13,
+    fontFamily: fonts.bold,
+  },
+  dot: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  alignStart: {
+    alignSelf: "flex-start",
+  },
+  heroArea: {
     marginTop: 4,
   },
-  link: {
-    fontSize: 14,
-    fontFamily: fonts.semibold,
+  tik: {
+    marginLeft: 8,
+    marginBottom: -14,
+    zIndex: 2,
   },
-  allGood: {
+  hero: {
+    borderRadius: radius.xl,
+    borderWidth: 2,
+    padding: 22,
+    gap: 18,
+  },
+  heroTop: {
+    gap: 10,
+  },
+  actions: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
   },
-  allGoodText: {
+  flex: {
     flex: 1,
+  },
+  heroMiddle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 18,
+  },
+  ringBig: {
+    fontSize: 30,
+    fontFamily: fonts.heavy,
+    fontVariant: ["tabular-nums"],
+  },
+  ringSmall: {
     fontSize: 14,
-    fontFamily: fonts.medium,
+    fontFamily: fonts.bold,
+    marginTop: -2,
   },
-  empty: {
-    marginTop: 48,
-    alignItems: "center",
+  facts: {
+    flex: 1,
     gap: 10,
-    paddingHorizontal: 24,
+    alignItems: "flex-start",
   },
-  emptyIcon: {
-    width: 76,
-    height: 76,
-    borderRadius: radius.md,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 6,
-    transform: [{ rotate: "-4deg" }],
+  emptyCard: {
+    borderRadius: radius.xl,
+    borderWidth: 2,
+    padding: 28,
   },
-  emptyTitle: {
-    fontSize: 28,
-    fontFamily: fonts.hand,
+  nextBlock: {
+    gap: 10,
   },
-  emptyText: {
-    fontSize: 15,
-    fontFamily: fonts.regular,
-    textAlign: "center",
-    lineHeight: 21,
+  nextRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+  },
+  nextChip: {
+    maxWidth: "100%",
   },
 });

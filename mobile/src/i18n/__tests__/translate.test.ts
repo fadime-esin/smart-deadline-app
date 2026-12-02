@@ -22,14 +22,14 @@ describe("dictionaries", () => {
 
 describe("translate", () => {
   it("returns the text in the requested language", () => {
-    expect(translate("en", "tab.today")).toBe("Today");
-    expect(translate("tr", "tab.today")).toBe("Bugün");
+    expect(translate("en", "tab.week")).toBe("Week");
+    expect(translate("tr", "tab.week")).toBe("Hafta");
   });
 
   it("fills in placeholders and leaves unknown ones untouched", () => {
-    expect(translate("en", "tasks.active", { count: 3 })).toBe("Active (3)");
-    expect(translate("tr", "row.left", { hours: "2 sa" })).toBe("2 sa kaldı");
-    expect(translate("en", "tasks.active", {})).toBe("Active ({count})");
+    expect(translate("en", "focus.overdue", { count: 3 })).toBe("3 overdue");
+    expect(translate("tr", "detail.left.a11y", { hours: "2 sa" })).toBe("2 sa iş kaldı");
+    expect(translate("en", "focus.overdue", {})).toBe("{count} overdue");
   });
 });
 

@@ -2,11 +2,11 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { Linking, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
-import { Heading } from "@/components/Heading";
-import { Page } from "@/components/Page";
+import { Tik } from "@/components/Tik";
 import { setBackgroundSetupDone } from "@/db/settings";
 import { useI18n, type TranslationKey } from "@/i18n";
 import { VENDOR_LABELS, type Vendor } from "@/logic/backgroundSetup";
@@ -32,6 +32,7 @@ const STEP_TWO: Record<Vendor, TranslationKey> = {
 export default function ReminderSetupScreen() {
   const db = useSQLiteContext();
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   const { t } = useI18n();
   const vendor = currentVendor();
 
@@ -50,11 +51,14 @@ export default function ReminderSetupScreen() {
   const steps = [t("setup.step1"), t(vendor ? STEP_TWO[vendor] : "setup.step2.samsung"), t("setup.step3")];
 
   return (
-    <Page>
-      <ScrollView contentContainerStyle={styles.container}>
-        <Card tape>
-          <Heading icon="notifications-outline" title={t("setup.title")} />
-          <Text style={[styles.text, { color: colors.text }]}>
+    <View style={[styles.page, { backgroundColor: colors.background }]}>
+      <ScrollView contentContainerStyle={[styles.container, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 40 }]}>
+        <View style={styles.hero}>
+          <Tik pose="clipboard" size={120} say={t("setup.tik")} />
+        </View>
+
+        <Card icon="notifications" title={t("setup.title")}>
+          <Text style={[styles.text, { color: colors.textMuted }]}>
             {t("setup.why", { brand: vendor ? VENDOR_LABELS[vendor] : t("setup.someBrands") })}
           </Text>
         </Card>
@@ -62,8 +66,8 @@ export default function ReminderSetupScreen() {
         <Card>
           {steps.map((step, index) => (
             <View key={index} style={styles.step}>
-              <View style={[styles.number, { borderColor: colors.primary }]}>
-                <Text style={[styles.numberText, { color: colors.accent }]}>{index + 1}</Text>
+              <View style={[styles.number, { backgroundColor: colors.primary }]}>
+                <Text style={[styles.numberText, { color: colors.primaryText }]}>{index + 1}</Text>
               </View>
               <Text style={[styles.text, styles.flex, { color: colors.text }]}>{step}</Text>
             </View>
@@ -71,9 +75,9 @@ export default function ReminderSetupScreen() {
         </Card>
 
         <View style={styles.actions}>
-          <Button label={t("setup.open")} icon="open-outline" variant="primary" onPress={open} />
+          <Button label={t("setup.open")} icon="open-outline" variant="primary" size="lg" onPress={open} />
           <Button label={t("setup.done")} icon="checkmark" onPress={done} />
-          <Button label={t("setup.later")} icon="time-outline" onPress={() => router.back()} />
+          <Button label={t("setup.later")} variant="ghost" onPress={() => router.back()} />
         </View>
 
         <View style={styles.note}>
@@ -81,20 +85,25 @@ export default function ReminderSetupScreen() {
           <Text style={[styles.small, styles.flex, { color: colors.textMuted }]}>{t("setup.note")}</Text>
         </View>
       </ScrollView>
-    </Page>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  page: {
+    flex: 1,
+  },
   container: {
-    padding: 16,
+    paddingHorizontal: 20,
     gap: 14,
-    paddingBottom: 40,
+  },
+  hero: {
+    alignItems: "center",
   },
   text: {
     fontSize: 15,
     lineHeight: 22,
-    fontFamily: fonts.regular,
+    fontFamily: fonts.semibold,
   },
   small: {
     fontSize: 13,
@@ -105,20 +114,17 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "flex-start",
     gap: 12,
-    paddingVertical: 4,
   },
   number: {
     width: 30,
     height: 30,
     borderRadius: radius.pill,
-    borderWidth: 2,
     alignItems: "center",
     justifyContent: "center",
   },
   numberText: {
-    fontSize: 18,
-    lineHeight: 25,
-    fontFamily: fonts.hand,
+    fontSize: 16,
+    fontFamily: fonts.heavy,
   },
   flex: {
     flex: 1,

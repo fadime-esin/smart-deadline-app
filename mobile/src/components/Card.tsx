@@ -1,46 +1,38 @@
+import Ionicons from "@expo/vector-icons/Ionicons";
 import type { ReactNode } from "react";
-import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
+import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 
-import { radius, useColors, useScheme } from "@/theme/colors";
+import { fonts, radius, useColors } from "@/theme/colors";
+import type { IconName } from "@/theme/icons";
 
 interface Props {
   children: ReactNode;
+  icon?: IconName;
+  title?: string;
+  /** Content on the right of the title (e.g. a switch). */
+  right?: ReactNode;
   style?: StyleProp<ViewStyle>;
-  /** Border colour; defaults to the subtle border. */
-  borderColor?: string;
-  borderWidth?: number;
-  /** Shows a strip of tape at the top, as if the card were stuck onto the page. */
-  tape?: boolean;
 }
 
-/**
- * The surface used for all content blocks: an index card on the notebook page
- * (light mode) or a chalk-outlined panel on the board (dark mode).
- */
-export function Card({ children, style, borderColor, borderWidth, tape }: Props) {
+/** A rounded surface that groups related content, with an optional icon + title header. */
+export function Card({ children, icon, title, right, style }: Props) {
   const colors = useColors();
-  const scheme = useScheme();
   return (
-    <View
-      style={[
-        styles.card,
-        scheme === "light" && styles.paperShadow,
-        {
-          backgroundColor: colors.surface,
-          borderColor: borderColor ?? colors.border,
-          borderWidth: borderWidth ?? (scheme === "dark" ? 1.5 : 1),
-        },
-        tape && styles.withTape,
-        style,
-      ]}
-    >
-      {tape && (
-        <View
-          style={[styles.tape, { backgroundColor: colors.tape }]}
-          pointerEvents="none"
-          accessibilityElementsHidden
-          importantForAccessibility="no"
-        />
+    <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }, style]}>
+      {(icon || title) && (
+        <View style={styles.header}>
+          {icon && (
+            <View style={[styles.icon, { backgroundColor: colors.primarySoft }]}>
+              <Ionicons name={icon} size={20} color={colors.text} />
+            </View>
+          )}
+          {title && (
+            <Text style={[styles.title, { color: colors.text }]} accessibilityRole="header">
+              {title}
+            </Text>
+          )}
+          {right}
+        </View>
       )}
       {children}
     </View>
@@ -49,24 +41,26 @@ export function Card({ children, style, borderColor, borderWidth, tape }: Props)
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
+    borderWidth: 1.5,
     padding: 16,
-    gap: 8,
+    gap: 14,
   },
-  paperShadow: {
-    boxShadow: "2px 3px 0px rgba(70, 55, 20, 0.10)",
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
   },
-  withTape: {
-    marginTop: 8,
-    paddingTop: 20,
+  icon: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  tape: {
-    position: "absolute",
-    top: -9,
-    alignSelf: "center",
-    width: 76,
-    height: 20,
-    borderRadius: 2,
-    transform: [{ rotate: "-2deg" }],
+  title: {
+    flex: 1,
+    fontSize: 18,
+    fontFamily: fonts.heavy,
   },
 });
