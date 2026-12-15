@@ -6,13 +6,18 @@
  *
  *   min(daily hours - hours already worked that day, clock hours left that day)
  *
+ * The clock hours of a day count only from the hour the user starts working
+ * (a setting): someone who starts at 08:00 can work two hours before an exam
+ * at 10:00, not ten. A single day can have working hours of its own (a free
+ * day, or a longer day in finals week), which then replace those of its weekday.
+ *
  * So the daily hours are not used up just because time passes: at 16:00 on a
  * 3-hour day with nothing worked yet, all 3 hours are still available. They
  * shrink only when the user logs work, or when fewer clock hours remain
  * before midnight (or before the deadline) than the hours still to work.
  *
- * Only today can have hours already worked; for future days the full daily
- * hours are available.
+ * Only today can have hours already worked; for future days all the hours of
+ * the day are available.
  *
  * All functions are pure, so they can be unit-tested.
  */
@@ -28,9 +33,16 @@ export const MAX_DAILY_HOURS = 16;
  */
 export type WeekdayHours = readonly [number, number, number, number, number, number, number];
 
+/** Working hours of single days that differ from their weekday, by dayKey. */
+export type DayHours = Readonly<Record<string, number>>;
+
 /** Everything needed to calculate available working time. */
 export interface WorkTime {
   weekdayHours: WeekdayHours;
+  /** Days with working hours of their own. */
+  dayHours: DayHours;
+  /** The clock hour the user starts working (0-23): earlier hours are not planned. */
+  startHour: number;
   /** Midnight at the start of today (local time). */
   today: Date;
   /** Hours already worked (logged) today. */
@@ -47,16 +59,32 @@ export function startOfNextDay(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
 }
 
+/** "2026-10-27": a stable key for a calendar day (local time). */
+export function dayKey(date: Date): string {
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${m}-${d}`;
+}
+
 /** Builds a WorkTime for the day containing `now`. */
-export function workTime(weekdayHours: WeekdayHours, now: Date, workedToday = 0): WorkTime {
-  return { weekdayHours, today: startOfDay(now), workedToday };
+export function workTime(
+  weekdayHours: WeekdayHours,
+  now: Date,
+  workedToday = 0,
+  { dayHours = {}, startHour = 0 }: Partial<Pick<WorkTime, "dayHours" | "startHour">> = {},
+): WorkTime {
+  return { weekdayHours, dayHours, startHour, today: startOfDay(now), workedToday };
+}
+
+/** The working hours of the day containing `date`: its own ones if it has any, else those of its weekday. */
+export function dailyHours(date: Date, time: Pick<WorkTime, "weekdayHours" | "dayHours">): number {
+  return time.dayHours[dayKey(date)] ?? time.weekdayHours[date.getDay()];
 }
 
 /** Working hours still to be done on the day starting at `dayStart`. */
 function hoursLeftOnDay(dayStart: Date, time: WorkTime): number {
-  const daily = time.weekdayHours[dayStart.getDay()];
   const worked = dayStart.getTime() === time.today.getTime() ? time.workedToday : 0;
-  return Math.max(0, daily - worked);
+  return Math.max(0, dailyHours(dayStart, time) - worked);
 }
 
 /** Working hours available between `from` and `to` (0 if `to` is not after `from`). */
@@ -65,9 +93,10 @@ export function availableHours(from: Date, to: Date, time: WorkTime): number {
 
   let total = 0;
   for (let day = startOfDay(from); day.getTime() < to.getTime(); day = startOfNextDay(day)) {
-    const start = Math.max(day.getTime(), from.getTime());
+    const firstHour = new Date(day.getFullYear(), day.getMonth(), day.getDate(), time.startHour);
+    const start = Math.max(firstHour.getTime(), from.getTime());
     const end = Math.min(startOfNextDay(day).getTime(), to.getTime());
-    const clockHours = (end - start) / MS_PER_HOUR;
+    const clockHours = Math.max(0, end - start) / MS_PER_HOUR;
     total += Math.min(hoursLeftOnDay(day, time), clockHours);
   }
   return total;

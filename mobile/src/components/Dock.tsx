@@ -6,6 +6,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { TourTarget } from "@/components/Tour";
 import { useI18n, type TranslationKey } from "@/i18n";
+import { dayKey } from "@/logic/capacity";
+import { getChosenDay } from "@/services/chosenDay";
 import { hapticLight, hapticSelection } from "@/services/haptics";
 import { radius, useColors, useScheme } from "@/theme/colors";
 import type { IconName } from "@/theme/icons";
@@ -34,67 +36,69 @@ export function Dock({ state, emitter, navigateToTab }: TabBarProps) {
   const { t } = useI18n();
   const insets = useSafeAreaInsets();
 
+  /** Opens the form for a new task; from the Week tab with the day chosen there. */
+  function add(urgent: boolean) {
+    hapticLight();
+    const day = state.routes[state.index]?.name === "week" ? getChosenDay() : null;
+    router.push({
+      pathname: "/task/new",
+      params: { ...(day && { date: dayKey(day) }), ...(urgent && { urgent: "1" }) },
+    });
+  }
+
   return (
     <View style={[styles.wrap, { paddingBottom: insets.bottom + 14 }]} pointerEvents="box-none">
       {scheme === "dark" && <View style={[styles.ledge, { backgroundColor: colors.ledge }]} />}
       <View style={styles.row} pointerEvents="box-none">
-        <TourTarget id="dock.tabs">
-          <View
-            style={[
-              styles.pill,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
-                shadowColor: colors.shadow,
-              },
-            ]}
-            accessibilityRole="tablist"
-          >
-            {state.routes.map((route, index) => {
-              const item = ITEMS[route.name];
-              if (!item) return null;
-              const focused = state.index === index;
-              return (
-                <Pressable
-                  key={route.key}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: focused }}
-                  accessibilityLabel={t(item.label)}
-                  hitSlop={4}
-                  onPress={() => {
-                    hapticSelection();
-                    const event = emitter.emit({
-                      type: "tabPress",
-                      target: route.key,
-                      canPreventDefault: true,
-                    });
-                    if (!focused && !event.defaultPrevented) navigateToTab(route.key);
-                  }}
-                  style={[styles.item, focused && { backgroundColor: colors.primarySoft }]}
-                >
-                  <Ionicons
-                    name={focused ? item.active : item.icon}
-                    size={25}
-                    color={focused ? colors.text : colors.textMuted}
-                  />
-                </Pressable>
-              );
-            })}
-          </View>
-        </TourTarget>
+        <View
+          style={[
+            styles.pill,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              shadowColor: colors.shadow,
+            },
+          ]}
+          accessibilityRole="tablist"
+        >
+          {state.routes.map((route, index) => {
+            const item = ITEMS[route.name];
+            if (!item) return null;
+            const focused = state.index === index;
+            return (
+              <Pressable
+                key={route.key}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: focused }}
+                accessibilityLabel={t(item.label)}
+                hitSlop={4}
+                onPress={() => {
+                  hapticSelection();
+                  const event = emitter.emit({
+                    type: "tabPress",
+                    target: route.key,
+                    canPreventDefault: true,
+                  });
+                  if (!focused && !event.defaultPrevented) navigateToTab(route.key);
+                }}
+                style={[styles.item, focused && { backgroundColor: colors.primarySoft }]}
+              >
+                <Ionicons
+                  name={focused ? item.active : item.icon}
+                  size={25}
+                  color={focused ? colors.text : colors.textMuted}
+                />
+              </Pressable>
+            );
+          })}
+        </View>
         <TourTarget id="dock.add">
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t("task.add")}
             accessibilityHint={t("task.add.hint")}
-            onPress={() => {
-              hapticLight();
-              router.push("/task/new");
-            }}
-            onLongPress={() => {
-              hapticLight();
-              router.push({ pathname: "/task/new", params: { urgent: "1" } });
-            }}
+            onPress={() => add(false)}
+            onLongPress={() => add(true)}
           >
             {({ pressed }) => (
               <View

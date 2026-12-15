@@ -12,6 +12,9 @@
  * plan gives it nothing today (e.g. the user starts a task from the list), the
  * target is the remaining work, at most DEFAULT_TARGET_HOURS.
  *
+ * A timer is easily forgotten. When the measured time is far over the target,
+ * the app asks how long the user really worked before it logs anything.
+ *
  * All functions are pure, so they can be unit-tested.
  */
 
@@ -62,6 +65,29 @@ export function focusTargetHours(plannedTodayHours: number, workLeft: number): n
   if (plannedTodayHours > 0) return plannedTodayHours;
   if (workLeft > 0) return Math.min(workLeft, DEFAULT_TARGET_HOURS);
   return DEFAULT_TARGET_HOURS;
+}
+
+/** Sessions longer than this are always checked, unless their target is about as long. */
+const LONG_SESSION_HOURS = 6;
+
+/** True if the measured time looks like a forgotten timer rather than real work. */
+export function looksForgotten(ms: number, targetHours: number): boolean {
+  const limit = Math.min(
+    targetHours + Math.max(1, targetHours / 2),
+    Math.max(LONG_SESSION_HOURS, targetHours + 1),
+  );
+  return ms / MS_PER_HOUR > limit;
+}
+
+/**
+ * When the user stopped working if they worked only `hours` of a session that
+ * kept running until `now`. A timer forgotten last night then counts for
+ * yesterday, not for today.
+ */
+export function workedUntil(session: FocusSession, hours: number, now: Date): Date {
+  if (!session.startedAt) return now;
+  const end = session.startedAt.getTime() + Math.max(0, hours * MS_PER_HOUR - session.collectedMs);
+  return new Date(Math.min(end, now.getTime()));
 }
 
 /** The moment the target is reached if the session keeps running, or null while paused. */

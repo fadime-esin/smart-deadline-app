@@ -11,12 +11,11 @@ import { Screen, type ScrollHandle } from "@/components/Screen";
 import { TaskRow } from "@/components/TaskRow";
 import { Tik } from "@/components/Tik";
 import { Title } from "@/components/Title";
-import { TourTarget } from "@/components/Tour";
 import { getSettings } from "@/db/settings";
 import { listCompletedTasks, type Task } from "@/db/tasks";
 import { useTaskData, type RankedTask } from "@/hooks/useTaskData";
 import { useI18n } from "@/i18n";
-import { plannedWork } from "@/logic/priority";
+import { estimateUsedUp, plannedWork } from "@/logic/priority";
 import { hapticSelection } from "@/services/haptics";
 import { useColors } from "@/theme/colors";
 import { CATEGORY_ORDER } from "@/theme/icons";
@@ -28,8 +27,9 @@ const openTask = (id: number) => router.push({ pathname: "/task/[id]", params: {
 const COMPLETED_SHOWN = 30;
 
 /**
- * Tasks tab: every active task in priority order (urgent tasks first, then by
- * score), filterable by category with icon chips. Overdue tasks stand apart
+ * Tasks tab: every active task in the order of the plan (urgent tasks first,
+ * then by deadline, so the first one is also the one on the Focus tab),
+ * filterable by category with icon chips. Overdue tasks stand apart
  * in a section of their own at the top; the "overdue" warning on the Focus
  * tab opens this screen there. Completed tasks are folded
  * away behind one chip.
@@ -79,34 +79,32 @@ export default function TasksScreen() {
         />
       </View>
 
-      <TourTarget id="tasks.filters">
-        <View style={styles.filters} accessibilityRole="radiogroup">
+      <View style={styles.filters} accessibilityRole="radiogroup">
+        <Chip
+          label={t("tasks.all")}
+          selected={filter === null}
+          onPress={() => {
+            hapticSelection();
+            setFilter(null);
+          }}
+          accessibilityLabel={t("tasks.filter.all.a11y")}
+        />
+        {CATEGORY_ORDER.map((name) => (
           <Chip
-            label={t("tasks.all")}
-            selected={filter === null}
+            key={name}
+            left={<CategoryTile category={name} size={26} />}
+            label={categoryLabel(name)}
+            selected={filter === name}
             onPress={() => {
               hapticSelection();
-              setFilter(null);
+              setFilter(filter === name ? null : name);
             }}
-            accessibilityLabel={t("tasks.filter.all.a11y")}
+            accessibilityLabel={t("tasks.filter.a11y", {
+              category: categoryLabel(name),
+            })}
           />
-          {CATEGORY_ORDER.map((name) => (
-            <Chip
-              key={name}
-              left={<CategoryTile category={name} size={26} />}
-              label={categoryLabel(name)}
-              selected={filter === name}
-              onPress={() => {
-                hapticSelection();
-                setFilter(filter === name ? null : name);
-              }}
-              accessibilityLabel={t("tasks.filter.a11y", {
-                category: categoryLabel(name),
-              })}
-            />
-          ))}
-        </View>
-      </TourTarget>
+        ))}
+      </View>
 
       {data.loaded && shown.length === 0 && (
         <View style={styles.empty}>
@@ -155,6 +153,7 @@ export default function TasksScreen() {
             <TaskRow
               key={task.id}
               title={task.title}
+              course={task.course}
               category={task.categoryName}
               deadline={task.deadline}
               now={data.now}
@@ -176,8 +175,10 @@ function ActiveTasks({ tasks, now }: { tasks: RankedTask[]; now: Date }) {
     <Animated.View key={task.id} entering={fadeIn}>
       <TaskRow
         title={task.title}
+        course={task.course}
         category={task.categoryName}
         deadline={task.deadline}
+        usedUp={estimateUsedUp(task)}
         now={now}
         urgent={task.urgent}
         priority={task.priority}

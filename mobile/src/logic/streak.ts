@@ -3,7 +3,8 @@
  *
  * Today counts as soon as some work is logged. A streak that ended yesterday
  * is still shown during today (the user can still keep it going), and is lost
- * only when a whole day passes without logged work.
+ * only when a whole day passes without logged work. Free days (no working
+ * hours) are skipped: resting on them neither breaks the streak nor adds to it.
  *
  * All functions are pure, so they can be unit-tested.
  */
@@ -17,13 +18,22 @@ export function studyDays(loggedAt: readonly Date[]): Set<string> {
 
 const addDays = (date: Date, days: number) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 
-/** Days in a row with logged work, ending today (or yesterday if nothing is logged today yet). */
-export function studyStreak(days: ReadonlySet<string>, now: Date): number {
-  let day = days.has(dayKey(now)) ? now : addDays(now, -1);
+/**
+ * Days in a row with logged work, ending today (or yesterday if nothing is
+ * logged today yet). `isFree` tells which days have no working hours.
+ */
+export function studyStreak(
+  days: ReadonlySet<string>,
+  now: Date,
+  isFree: (day: Date) => boolean = () => false,
+): number {
+  // Day keys sort like dates. Nothing can be counted before the first day with logged work.
+  const first = [...days].sort()[0];
+  if (first === undefined) return 0;
   let count = 0;
-  while (days.has(dayKey(day))) {
-    count++;
-    day = addDays(day, -1);
+  for (let day = days.has(dayKey(now)) ? now : addDays(now, -1); dayKey(day) >= first; day = addDays(day, -1)) {
+    if (days.has(dayKey(day))) count++;
+    else if (!isFree(day)) break;
   }
   return count;
 }

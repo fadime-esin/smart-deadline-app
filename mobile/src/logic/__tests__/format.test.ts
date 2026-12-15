@@ -1,14 +1,17 @@
 import {
   formatDate,
   formatDateTime,
+  formatDayMonth,
   formatDuration,
   formatHours,
   formatHoursShort,
   formatNumber,
+  formatMonth,
   formatRelativeDay,
   formatRemaining,
   formatShortDate,
   formatTime,
+  formatWeek,
   formattersFor,
   parseHours,
 } from "../format";
@@ -20,6 +23,28 @@ describe("date formatting", () => {
     expect(formatDate(date)).toBe("Fri 23 Oct 2026");
     expect(formatTime(date)).toBe("09:05");
     expect(formatDateTime(date)).toBe("Fri 23 Oct 2026, 09:05");
+  });
+});
+
+describe("month and week titles", () => {
+  it("writes the month out in full", () => {
+    expect(formatMonth(new Date(2026, 11, 16))).toBe("December 2026");
+    expect(formatMonth(new Date(2027, 1, 1), "tr")).toBe("Şubat 2027");
+    expect(formatDayMonth(new Date(2026, 11, 17))).toBe("17 December");
+    expect(formatDayMonth(new Date(2026, 11, 17), "tr")).toBe("17 Aralık");
+  });
+
+  it("names the month of a week once, or both months and years when it spans two", () => {
+    const plain = (text: string) => text.replace(/\u00a0/g, " ");
+    expect(plain(formatWeek(new Date(2026, 11, 14)))).toBe("14–20 December 2026");
+    expect(plain(formatWeek(new Date(2026, 11, 14), "tr"))).toBe("14–20 Aralık 2026");
+    expect(plain(formatWeek(new Date(2026, 10, 30), "tr"))).toBe("30 Kasım – 6 Aralık 2026");
+    expect(plain(formatWeek(new Date(2026, 11, 28), "tr"))).toBe("28 Aralık 2026 – 3 Ocak 2027");
+  });
+
+  it("lets a week title break only between its two dates", () => {
+    expect(formatWeek(new Date(2026, 11, 28)).split(" ")).toHaveLength(2);
+    expect(formatWeek(new Date(2026, 11, 14)).split(" ")).toHaveLength(1);
   });
 });
 
@@ -43,6 +68,12 @@ describe("formatHours", () => {
     expect(formatHours(0.5)).toBe("30 min");
     expect(formatHours(1.5)).toBe("1.5 h");
     expect(formatHours(4)).toBe("4 h");
+  });
+
+  it("never shows 60 minutes instead of an hour", () => {
+    expect(formatHours(0.995)).toBe("1 h");
+    expect(formatHoursShort(0.995)).toBe("1h");
+    expect(formatHoursShort(0.98)).toBe("59m");
   });
 });
 
@@ -102,6 +133,12 @@ describe("formatRelativeDay", () => {
     expect(formatRelativeDay(new Date(2026, 10, 10, 9, 0), now)).toBe("Tue");
     expect(formatRelativeDay(new Date(2026, 10, 11, 9, 0), now)).toBe("11 Nov");
     expect(formatRelativeDay(new Date(2026, 10, 2, 9, 0), now)).toBe("2 Nov");
+  });
+
+  it("calls the coming midnight tonight, since only today is left for the work", () => {
+    expect(formatRelativeDay(new Date(2026, 10, 5, 0, 0), now)).toBe("Tonight 00:00");
+    expect(formatRelativeDay(new Date(2026, 10, 5, 0, 0), now, "tr")).toBe("Bu gece 00:00");
+    expect(formatRelativeDay(new Date(2026, 10, 5, 0, 30), now)).toBe("Tomorrow");
   });
 
   it("speaks Turkish", () => {

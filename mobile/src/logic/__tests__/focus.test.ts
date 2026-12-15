@@ -5,12 +5,14 @@ import {
   formatClock,
   isRunning,
   loggableHours,
+  looksForgotten,
   parseSession,
   pauseSession,
   resumeSession,
   serializeSession,
   startSession,
   targetReachedAt,
+  workedUntil,
 } from "../focus";
 import { at } from "../__fixtures__/time";
 
@@ -57,6 +59,35 @@ describe("focus timer", () => {
   it("logs whole minutes only, and nothing for very short sessions", () => {
     expect(loggableHours(30 * 1000)).toBe(0);
     expect(loggableHours(90 * MIN + 59 * 1000)).toBe(1.5);
+  });
+
+  it("recognises a forgotten timer, but not a session that only ran a bit longer", () => {
+    const hours = (h: number) => h * 60 * MIN;
+    // Goal 1 h: 2 h can be real work, the whole night cannot.
+    expect(looksForgotten(hours(2), 1)).toBe(false);
+    expect(looksForgotten(hours(2.1), 1)).toBe(true);
+    expect(looksForgotten(hours(16), 1)).toBe(true);
+    // A short goal leaves an hour, a long one half of itself, but more than 6 h is always checked.
+    expect(looksForgotten(hours(1.2), 0.25)).toBe(false);
+    expect(looksForgotten(hours(4.4), 3)).toBe(false);
+    expect(looksForgotten(hours(4.6), 3)).toBe(true);
+    expect(looksForgotten(hours(6.1), 5)).toBe(true);
+    // Reaching a goal of 8 h is not suspicious by itself.
+    expect(looksForgotten(hours(8), 8)).toBe(false);
+  });
+
+  it("finds when the work of a forgotten session really ended", () => {
+    // Started on Monday at 21:00 and still running on Tuesday at 13:00.
+    const session = startSession(1, at(2, 21));
+    const now = at(3, 13);
+    expect(workedUntil(session, 1.5, now)).toEqual(at(2, 22, 30));
+    expect(workedUntil(session, 16, now)).toEqual(now);
+    expect(workedUntil(session, 20, now)).toEqual(now);
+    // 1 h was collected before the last pause: of 1.5 h only 0.5 h came after it.
+    expect(workedUntil({ ...session, collectedMs: 60 * MIN }, 1.5, now)).toEqual(at(2, 21, 30));
+    expect(workedUntil({ ...session, collectedMs: 60 * MIN }, 0.5, now)).toEqual(at(2, 21));
+    // A paused session has no running period left to correct.
+    expect(workedUntil(pauseSession(session, now), 1.5, now)).toEqual(now);
   });
 
   it("formats the clock with hours only when needed", () => {

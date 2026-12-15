@@ -88,12 +88,21 @@ export async function resumeFocus(
   return saveRunning(db, resumeSession(session, now), title, targetHours);
 }
 
-/** Ends the session and logs its time. Returns the hours logged (0 if it was too short). */
-export async function finishFocus(db: SQLiteDatabase, session: FocusSession, now = new Date()): Promise<number> {
+/**
+ * Ends the session and logs its time. Returns the hours logged (0 if it was
+ * too short). `worked` replaces the measured time when the user corrected it
+ * (a forgotten timer): the hours really worked and when that work ended.
+ */
+export async function finishFocus(
+  db: SQLiteDatabase,
+  session: FocusSession,
+  worked?: { hours: number; until: Date },
+): Promise<number> {
   await cancelNotification(session);
   await setFocusSession(db, null);
-  const hours = loggableHours(elapsedMs(session, now));
-  if (hours > 0) await logWork(db, session.taskId, hours);
+  const now = new Date();
+  const hours = worked ? worked.hours : loggableHours(elapsedMs(session, now));
+  if (hours > 0) await logWork(db, session.taskId, hours, worked?.until ?? now);
   return hours;
 }
 

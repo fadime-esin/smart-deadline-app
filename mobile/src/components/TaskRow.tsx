@@ -11,6 +11,7 @@ import { fonts, radius, useCategoryColors, useColors } from "@/theme/colors";
 interface Props {
   title: string;
   category: string;
+  course?: string | null;
   deadline: Date;
   now: Date;
   urgent: boolean;
@@ -18,17 +19,32 @@ interface Props {
   priority?: PriorityResult;
   workLeft: number;
   workTotal: number;
+  /** True if the estimated time is used up: the row then asks whether the task is finished. */
+  usedUp?: boolean;
   completed?: boolean;
   onPress: () => void;
 }
 
 /**
- * One task in a list: category tile, title, the category name and a short
- * deadline, a ring with the
+ * One task in a list: category tile, title, the course (if any), the category
+ * name and a short deadline, a ring with the
  * hours left (filled as the work gets done) and the urgency mark. Tasks that
  * need attention now sit on a soft yellow card.
  */
-export function TaskRow({ title, category, deadline, now, urgent, priority, workLeft, workTotal, completed, onPress }: Props) {
+export function TaskRow({
+  title,
+  category,
+  course,
+  deadline,
+  now,
+  urgent,
+  priority,
+  workLeft,
+  workTotal,
+  usedUp,
+  completed,
+  onPress,
+}: Props) {
   const colors = useColors();
   const colorsOf = useCategoryColors();
   const { t, f, category: categoryLabel } = useI18n();
@@ -47,12 +63,13 @@ export function TaskRow({ title, category, deadline, now, urgent, priority, work
         deadline: f.dateTime(deadline),
         hours: f.hours(workLeft),
       });
+  const extra = [course, usedUp && t("usedUp.row")].filter(Boolean).join(", ");
 
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={a11y}
+      accessibilityLabel={extra ? `${a11y} ${extra}` : a11y}
       style={({ pressed }) => [
         styles.row,
         { backgroundColor: highlight ? colors.primarySoft : colors.surface, borderColor: highlight ? colors.primary : colors.border },
@@ -67,6 +84,11 @@ export function TaskRow({ title, category, deadline, now, urgent, priority, work
         >
           {title}
         </Text>
+        {!!course && (
+          <Text style={[styles.course, { color: colors.textMuted }]} numberOfLines={1}>
+            {course}
+          </Text>
+        )}
         <View style={styles.when}>
           <Text style={[styles.categoryText, { color: colorsOf(category).icon }]} numberOfLines={1}>
             {categoryLabel(category)}
@@ -81,6 +103,14 @@ export function TaskRow({ title, category, deadline, now, urgent, priority, work
             </>
           )}
         </View>
+        {usedUp && (
+          <View style={styles.when}>
+            <Ionicons name="help-circle" size={16} color={colors.text} />
+            <Text style={[styles.whenText, { color: colors.text }]} numberOfLines={1}>
+              {t("usedUp.row")}
+            </Text>
+          </View>
+        )}
       </View>
       {completed ? (
         <View style={[styles.check, { backgroundColor: colors.success + "26" }]}>
@@ -122,6 +152,10 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontFamily: fonts.bold,
     lineHeight: 21,
+  },
+  course: {
+    fontSize: 13,
+    fontFamily: fonts.semibold,
   },
   struck: {
     textDecorationLine: "line-through",

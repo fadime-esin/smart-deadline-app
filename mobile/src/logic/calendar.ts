@@ -5,12 +5,7 @@
 
 import { startOfDay } from "./capacity";
 
-/** "2026-10-27": a stable key for a calendar day (local time). */
-export function dayKey(date: Date): string {
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${date.getFullYear()}-${m}-${d}`;
-}
+export { dayKey } from "./capacity";
 
 /** Midnight at the start of the Monday of the week containing `date`. */
 export function startOfWeek(date: Date): Date {

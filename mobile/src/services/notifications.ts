@@ -115,6 +115,8 @@ export interface ReminderTask {
   urgent?: boolean;
   /** Reminders the user chose for the task. */
   reminders?: readonly CustomReminder[];
+  /** True if the task does not fit next to the other tasks (it is shown as Critical already). */
+  late?: boolean;
 }
 
 /** Notification text for each reminder kind (symbol + word, never colour alone). */
@@ -136,9 +138,14 @@ function reminderContent(kind: ReminderKind, task: ReminderTask) {
 export async function scheduleReminders(
   task: ReminderTask,
   time: WorkTime,
+  reminderHour: number,
   now = new Date(),
 ): Promise<string[]> {
-  const planned = plannedReminders(task.deadline, task.workLeft, now, time, task.reminders);
+  const planned = plannedReminders(task.deadline, task.workLeft, now, time, {
+    custom: task.reminders,
+    reminderHour,
+    late: task.late,
+  });
   if (planned.length === 0) return [];
 
   const Notifications = await loadNotifications();

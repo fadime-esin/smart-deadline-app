@@ -41,8 +41,13 @@ export async function listSessionTimes(db: SQLiteDatabase): Promise<Date[]> {
   return rows.map((row) => new Date(row.logged_at));
 }
 
-export async function insertSession(db: SQLiteDatabase, taskId: number, hours: number): Promise<void> {
-  await db.runAsync("INSERT INTO work_sessions (task_id, hours) VALUES (?, ?)", taskId, hours);
+export async function insertSession(db: SQLiteDatabase, taskId: number, hours: number, loggedAt: Date): Promise<void> {
+  await db.runAsync(
+    "INSERT INTO work_sessions (task_id, hours, logged_at) VALUES (?, ?, ?)",
+    taskId,
+    hours,
+    loggedAt.toISOString(),
+  );
 }
 
 export async function deleteSessionRow(db: SQLiteDatabase, sessionId: number): Promise<void> {

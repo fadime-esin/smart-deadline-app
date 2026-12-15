@@ -5,10 +5,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Linking, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { BackupCard } from "@/components/BackupCard";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Chip } from "@/components/Chip";
 import { HoursBars } from "@/components/HoursBars";
+import { Stepper } from "@/components/Stepper";
 import { useTour } from "@/components/Tour";
 import {
   DEFAULT_ENABLED_MARGIN,
@@ -16,6 +18,7 @@ import {
   getSettings,
   MAX_NAME_LENGTH,
   SAFETY_MARGIN_OPTIONS,
+  START_HOURS,
   THEME_SETTINGS,
   type Settings,
   type ThemeSetting,
@@ -23,7 +26,8 @@ import {
 import { applyLanguageSetting, useI18n, type LanguageSetting, type TranslationKey } from "@/i18n";
 import { LANGUAGE_SETTINGS } from "@/i18n/translate";
 import { VENDOR_LABELS } from "@/logic/backgroundSetup";
-import type { WeekdayHours } from "@/logic/capacity";
+import { dayKey, type WeekdayHours } from "@/logic/capacity";
+import { REMINDER_HOURS } from "@/logic/reminders";
 import { currentVendor } from "@/services/backgroundSetup";
 import { hapticSelection } from "@/services/haptics";
 import {
@@ -54,6 +58,15 @@ const STATUS_TEXT: Record<NotificationStatus, TranslationKey> = {
   unavailable: "settings.reminders.unavailable",
 };
 
+/** "08:00" for a whole hour of the day. */
+const hourText = (hour: number) => `${String(hour).padStart(2, "0")}:00`;
+
+/** Midnight at the start of the day with the given key. */
+const dayOf = (key: string) => {
+  const [year, month, day] = key.split("-").map(Number);
+  return new Date(year, month - 1, day);
+};
+
 /** How long to wait after the last change before saving. */
 const SAVE_DELAY_MS = 600;
 
@@ -61,8 +74,10 @@ type SaveState = "idle" | "pending" | "saved" | "error";
 
 /**
  * Settings: the optional name for the greeting, the language, the light/dark
- * look, how many hours the user can work on each weekday, the optional safety
- * margin (off by default) and the state of the reminders.
+ * look, how many hours the user can work on each weekday and from when, the
+ * optional safety margin (off by default), the hour and the state of the
+ * reminders, and the backup file. Single days with hours of their own (set in
+ * the Week tab) are listed here and can be removed.
  *
  * There is no save button: every change is saved automatically. Changes are
  * collected for a short moment (so typing a name or dragging a bar leads to
@@ -132,6 +147,10 @@ export default function SettingsScreen() {
   const current = settings;
   const weeklyTotal = current.weekdayHours.reduce((sum, h) => sum + h, 0);
   const marginOn = current.safetyMargin > 0;
+  const today = dayKey(new Date());
+  const specialDays = Object.keys(current.dayHours)
+    .filter((key) => key >= today)
+    .sort();
 
   /** Shows a change at once and saves it automatically shortly afterwards. */
   function change(next: Settings) {
@@ -147,6 +166,13 @@ export default function SettingsScreen() {
     const next = [...current.weekdayHours] as [number, number, number, number, number, number, number];
     next[index] = hours;
     change({ ...current, weekdayHours: next as WeekdayHours });
+  }
+
+  function removeDay(key: string) {
+    hapticSelection();
+    const dayHours = { ...current.dayHours };
+    delete dayHours[key];
+    change({ ...current, dayHours });
   }
 
   /** Asks Android for the notification permission and schedules the reminders if it is given. */
@@ -232,6 +258,37 @@ export default function SettingsScreen() {
         >
           <Text style={[styles.help, { color: colors.textMuted }]}>{t("settings.hours.help")}</Text>
           <HoursBars hours={current.weekdayHours} onChange={changeDay} onDragging={setDragging} />
+          <Text style={[styles.label, { color: colors.text }]}>{t("settings.startHour")}</Text>
+          <Stepper
+            value={current.startHour}
+            min={START_HOURS.min}
+            max={START_HOURS.max}
+            step={1}
+            format={hourText}
+            onChange={(startHour) => change({ ...current, startHour })}
+            label={t("settings.startHour")}
+          />
+          <Text style={[styles.help, { color: colors.textMuted }]}>{t("settings.startHour.help")}</Text>
+          <Text style={[styles.label, { color: colors.text }]}>{t("settings.days")}</Text>
+          {specialDays.length > 0 && (
+            <View style={styles.chips}>
+              {specialDays.map((key) => {
+                const hours = current.dayHours[key];
+                const label = `${f.shortDate(dayOf(key))} · ${hours > 0 ? f.hoursShort(hours) : t("dayHours.free")}`;
+                return (
+                  <Chip
+                    key={key}
+                    tone="soft"
+                    label={label}
+                    right={<Ionicons name="close-circle" size={18} color={colors.textMuted} />}
+                    onPress={() => removeDay(key)}
+                    accessibilityLabel={t("settings.days.remove.a11y", { day: label })}
+                  />
+                );
+              })}
+            </View>
+          )}
+          <Text style={[styles.help, { color: colors.textMuted }]}>{t("settings.days.help")}</Text>
         </Card>
 
         <Card
@@ -279,6 +336,17 @@ export default function SettingsScreen() {
 
         <Card icon="notifications" title={t("settings.reminders")}>
           <Text style={[styles.help, { color: colors.textMuted }]}>{t("settings.reminders.help")}</Text>
+          <Text style={[styles.label, { color: colors.text }]}>{t("settings.reminderHour")}</Text>
+          <Stepper
+            value={current.reminderHour}
+            min={REMINDER_HOURS.min}
+            max={REMINDER_HOURS.max}
+            step={1}
+            format={hourText}
+            onChange={(reminderHour) => change({ ...current, reminderHour })}
+            label={t("settings.reminderHour")}
+          />
+          <Text style={[styles.help, { color: colors.textMuted }]}>{t("settings.reminderHour.help")}</Text>
           {status !== null && (
             <View style={styles.statusRow} accessibilityLiveRegion="polite">
               <Ionicons
@@ -312,6 +380,17 @@ export default function SettingsScreen() {
             </View>
           )}
         </Card>
+
+        <BackupCard
+          onBefore={() => {
+            flush();
+            return queue.current;
+          }}
+          onRestored={async () => {
+            setSettings(await getSettings(db));
+            setSaveState("idle");
+          }}
+        />
 
         <Card icon="map" title={t("settings.tour")}>
           <Text style={[styles.help, { color: colors.textMuted }]}>{t("settings.tour.help")}</Text>
@@ -364,6 +443,11 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
     fontFamily: fonts.semibold,
+  },
+  label: {
+    fontSize: 16,
+    fontFamily: fonts.bold,
+    marginTop: 4,
   },
   statusRow: {
     flexDirection: "row",

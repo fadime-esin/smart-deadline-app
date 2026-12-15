@@ -15,9 +15,17 @@ import { AppState } from "react-native";
 
 import { listSessionTimes } from "@/db/sessions";
 import { DEFAULT_SETTINGS, getFocusSession, getSettings, type Settings } from "@/db/settings";
-import { listActiveTasks, type Task } from "@/db/tasks";
-import { workTime, type WorkTime } from "@/logic/capacity";
-import { overloadAdvice, planWork, type OverloadAdvice, type Plan } from "@/logic/planner";
+import { EXAM_CATEGORY, listActiveTasks, type Task } from "@/db/tasks";
+import { dailyHours, workTime, type WorkTime } from "@/logic/capacity";
+import {
+  hoursAdvice,
+  overloadAdvice,
+  planWork,
+  reduceFirst,
+  type HoursAdvice,
+  type OverloadAdvice,
+  type Plan,
+} from "@/logic/planner";
 import { plannedWork, rankTasks, remainingWork, type Ranked } from "@/logic/priority";
 import type { FocusSession } from "@/logic/focus";
 import { studyDays, studyStreak, weekActivity } from "@/logic/streak";
@@ -26,7 +34,12 @@ import { loadWorkTime } from "@/services/taskService";
 
 const REFRESH_INTERVAL_MS = 60 * 1000;
 
-export type TaskWithWork = Task & { workTotal: number; workLeft: number };
+export type TaskWithWork = Task & {
+  workTotal: number;
+  workLeft: number;
+  /** True if the deadline cannot be moved (an exam). */
+  fixed: boolean;
+};
 export type RankedTask = Ranked<TaskWithWork>;
 
 export interface TaskData {
@@ -34,13 +47,16 @@ export interface TaskData {
   settings: Settings;
   time: WorkTime;
   tasks: TaskWithWork[];
-  /** Active tasks in priority order (urgent first, then overdue, then by score). */
+  /** Active tasks in the order of the plan (urgent first, then by deadline, so overdue tasks lead the rest). */
   ranked: RankedTask[];
   plan: Plan;
+  /** The tasks that do not fit before their deadlines. */
   advice: OverloadAdvice[];
+  /** What to reduce or postpone first to make room for them. */
+  reduce: ReturnType<typeof reduceFirst>;
+  /** Which working hours would solve the overload (null if there is none). */
+  hoursAdvice: HoursAdvice | null;
   titles: ReadonlyMap<number, string>;
-  /** Ids of the active tasks marked as urgent. */
-  urgentIds: ReadonlySet<number>;
   /** The running or paused focus session, if any. */
   focus: FocusSession | null;
   /** Days in a row with logged work (see logic/streak.ts). */
@@ -56,7 +72,9 @@ export function useTaskData(): TaskData {
   const [rawTasks, setRawTasks] = useState<Task[]>([]);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [now, setNow] = useState(() => new Date());
-  const [time, setTime] = useState<WorkTime>(() => workTime(DEFAULT_SETTINGS.weekdayHours, new Date()));
+  const [time, setTime] = useState<WorkTime>(() =>
+    workTime(DEFAULT_SETTINGS.weekdayHours, new Date(), 0, DEFAULT_SETTINGS),
+  );
   const [loaded, setLoaded] = useState(false);
   const [focus, setFocus] = useState<FocusSession | null>(null);
   const [days, setDays] = useState<ReadonlySet<string>>(() => new Set());
@@ -109,9 +127,11 @@ export function useTaskData(): TaskData {
       ...task,
       workTotal: plannedWork(task.estimatedHours, margin),
       workLeft: remainingWork(task.estimatedHours, task.loggedHours, margin),
+      fixed: task.categoryName === EXAM_CATEGORY,
     }));
-    const ranked = rankTasks(tasks, now, time);
     const plan = planWork(tasks, now, time);
+    const ranked = rankTasks(tasks, now, time, new Set(plan.shortfalls.map((s) => s.taskId)));
+    const advice = overloadAdvice(plan, tasks);
     return {
       now,
       settings,
@@ -119,11 +139,12 @@ export function useTaskData(): TaskData {
       tasks,
       ranked,
       plan,
-      advice: overloadAdvice(plan, tasks),
+      advice,
+      reduce: reduceFirst(advice, tasks),
+      hoursAdvice: hoursAdvice(tasks, now, time),
       titles: new Map(tasks.map((task) => [task.id, task.title])),
-      urgentIds: new Set(tasks.filter((task) => task.urgent).map((task) => task.id)),
       focus,
-      streak: studyStreak(days, now),
+      streak: studyStreak(days, now, (day) => dailyHours(day, time) === 0),
       week: weekActivity(days, now),
       loaded,
       reload,

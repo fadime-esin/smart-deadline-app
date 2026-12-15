@@ -1,6 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { DateTimePickerAndroid } from "@react-native-community/datetimepicker";
-import { useState } from "react";
+import { useRef, useState, type ComponentRef } from "react";
 import { Alert, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 
 import { Button } from "@/components/Button";
@@ -8,8 +8,9 @@ import { CategoryTile } from "@/components/CategoryTile";
 import { Chip } from "@/components/Chip";
 import { ReminderPicker } from "@/components/ReminderPicker";
 import { Title } from "@/components/Title";
-import type { Category, TaskInput } from "@/db/tasks";
+import { EXAM_CATEGORY, type Category, type TaskInput } from "@/db/tasks";
 import { useI18n } from "@/i18n";
+import { courseToSave, suggestCourses } from "@/logic/courses";
 import { parseHours } from "@/logic/format";
 import type { CustomReminder } from "@/logic/reminders";
 import { hapticSelection } from "@/services/haptics";
@@ -20,6 +21,8 @@ import { CATEGORY_ORDER, URGENT_ICON } from "@/theme/icons";
 interface Props {
   heading: string;
   categories: Category[];
+  /** Courses used before, offered as suggestions. */
+  courses: string[];
   initial?: TaskInput;
   /** Starting deadline for a new task (e.g. a day chosen in the week view). */
   initialDeadline?: Date;
@@ -39,12 +42,15 @@ interface Errors {
   save?: string;
 }
 
-/** Default deadline for a new task: tomorrow, on the hour. */
+/** Default deadline for a new task: the end of tomorrow. */
 function defaultDeadline(): Date {
-  const date = new Date(Date.now() + 24 * 60 * 60 * 1000);
-  date.setMinutes(0, 0, 0);
-  return date;
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 23, 59);
 }
+
+/** Until the user chooses a time, work is due at the end of the day and an exam starts in the morning. */
+const EXAM_TIME = { hour: 9, minute: 0 };
+const DUE_TIME = { hour: 23, minute: 59 };
 
 const HOURS_STEP = 0.5;
 
@@ -54,27 +60,49 @@ const DEFAULT_HOURS = 1;
 /** At most this many other late tasks are named in the overload question. */
 const LATE_SHOWN = 3;
 
+const MAX_COURSE_LENGTH = 60;
+
+/** At most this many courses are suggested at once. */
+const COURSES_SHOWN = 4;
+
 /** Shows a number of hours for the input: "2", "1.5" (Turkish: "1,5"). */
 function hoursText(value: number, decimal: string): string {
   return String(Number(value.toFixed(2))).replace(".", decimal);
 }
 
 /**
- * The short form used to create and edit tasks, inside a sheet: a title,
- * four category tiles, the deadline as two chips (date and time), the hours
- * with a stepper, the urgent switch and an optional note. If the working hours
- * are not enough for the task, the form asks before saving it.
+ * The short form used to create and edit tasks, inside a sheet: a title, an
+ * optional course (earlier ones are suggested), four category tiles, the
+ * deadline as two chips (date and time), the hours with a stepper, the urgent
+ * switch and an optional note. If the working hours are not enough for the
+ * task, the form asks before saving it; it offers another date, except for an
+ * exam, which cannot be postponed.
  * Problems are always written out with a "✗" symbol, never shown by colour alone.
  */
-export function TaskForm({ heading, categories, initial, initialDeadline, initialUrgent, submitLabel, onCheck, onSubmit }: Props) {
+export function TaskForm({
+  heading,
+  categories,
+  courses,
+  initial,
+  initialDeadline,
+  initialUrgent,
+  submitLabel,
+  onCheck,
+  onSubmit,
+}: Props) {
   const colors = useColors();
   const { t, f, language, category: categoryLabel } = useI18n();
   const decimal = language === "tr" ? "," : ".";
   const [title, setTitle] = useState(initial?.title ?? "");
+  const [course, setCourse] = useState(initial?.course ?? "");
+  const [suggesting, setSuggesting] = useState(false);
   const [description, setDescription] = useState(initial?.description ?? "");
   const [showNote, setShowNote] = useState(!!initial?.description);
   const [categoryId, setCategoryId] = useState<number | null>(initial?.categoryId ?? null);
-  const [deadline, setDeadline] = useState<Date>(initial?.deadline ?? initialDeadline ?? defaultDeadline());
+  const [deadline, setDeadline] = useState<Date>(() => initial?.deadline ?? initialDeadline ?? defaultDeadline());
+  /** True once the user has chosen the time, which then no longer follows the category. */
+  const [timeChosen, setTimeChosen] = useState(!!initial);
+  const hoursInput = useRef<ComponentRef<typeof TextInput>>(null);
   const [hours, setHours] = useState(hoursText(initial ? initial.estimatedHours : DEFAULT_HOURS, decimal));
   const [urgent, setUrgent] = useState(initial?.urgent ?? initialUrgent ?? false);
   const [reminders, setReminders] = useState<CustomReminder[]>(initial?.reminders ?? []);
@@ -86,6 +114,25 @@ export function TaskForm({ heading, categories, initial, initialDeadline, initia
   const ordered = CATEGORY_ORDER.map((name) => categories.find((c) => c.name === name)).filter(
     (c): c is Category => !!c,
   );
+  const isExam = categories.find((c) => c.id === categoryId)?.name === EXAM_CATEGORY;
+  const suggestions = suggesting ? suggestCourses(courses, course, COURSES_SHOWN) : [];
+
+  function chooseCategory(category: Category) {
+    hapticSelection();
+    setCategoryId(category.id);
+    if (timeChosen) return;
+    const { hour, minute } = category.name === EXAM_CATEGORY ? EXAM_TIME : DUE_TIME;
+    const next = new Date(deadline);
+    next.setHours(hour, minute, 0, 0);
+    if (next.getTime() > Date.now()) setDeadline(next);
+  }
+
+  /** "Tomorrow, Thu 17 Dec", or only the date when it is further away. */
+  function dayLabel(day: Date): string {
+    const date = f.shortDate(day);
+    const relative = f.relativeDay(day, new Date()).replace(/ \d\d:\d\d$/, "");
+    return date.includes(relative) ? date : `${relative}, ${date}`;
+  }
 
   function pick(mode: "date" | "time") {
     if (Platform.OS !== "android") return;
@@ -97,7 +144,10 @@ export function TaskForm({ heading, categories, initial, initialDeadline, initia
       onValueChange: (_event, selected) => {
         const next = new Date(deadline);
         if (mode === "date") next.setFullYear(selected.getFullYear(), selected.getMonth(), selected.getDate());
-        else next.setHours(selected.getHours(), selected.getMinutes(), 0, 0);
+        else {
+          next.setHours(selected.getHours(), selected.getMinutes(), 0, 0);
+          setTimeChosen(true);
+        }
         setDeadline(next);
       },
     });
@@ -123,6 +173,7 @@ export function TaskForm({ heading, categories, initial, initialDeadline, initia
 
     const input: TaskInput = {
       title: title.trim(),
+      course: courseToSave(courses, course),
       description: description.trim() || null,
       categoryId,
       deadline,
@@ -145,13 +196,18 @@ export function TaskForm({ heading, categories, initial, initialDeadline, initia
     }
   }
 
-  /** The work does not fit: says by how much, and lets the user change the date or save anyway. */
+  /**
+   * The work does not fit: says by how much, and lets the user change the
+   * date (or, for an exam, the hours) or save anyway.
+   */
   function confirmOverload({ hoursShort, alsoLate }: WorkloadWarning, input: TaskInput) {
     const names = alsoLate.slice(0, LATE_SHOWN).map((name) => `• ${name}`);
     if (alsoLate.length > LATE_SHOWN) names.push(t("form.overload.more", { count: alsoLate.length - LATE_SHOWN }));
     const message = [
-      hoursShort > 0 && t("form.overload.own", { hours: f.hours(hoursShort) }),
+      hoursShort > 0 &&
+        t("form.overload.own", { hours: f.hours(hoursShort < 1 ? hoursShort : Math.round(hoursShort * 2) / 2) }),
       names.length > 0 && [t("form.overload.others"), ...names].join("\n"),
+      isExam && t("form.overload.exam"),
     ]
       .filter(Boolean)
       .join("\n\n");
@@ -159,7 +215,9 @@ export function TaskForm({ heading, categories, initial, initialDeadline, initia
       t("form.overload.title"),
       message,
       [
-        { text: t("form.overload.changeDate"), style: "cancel", onPress: () => pick("date") },
+        isExam
+          ? { text: t("form.overload.changeHours"), style: "cancel", onPress: () => hoursInput.current?.focus() }
+          : { text: t("form.overload.changeDate"), style: "cancel", onPress: () => pick("date") },
         { text: t(initial ? "form.overload.saveAnyway" : "form.overload.addAnyway"), onPress: () => void save(input) },
       ],
       { cancelable: true },
@@ -201,6 +259,41 @@ export function TaskForm({ heading, categories, initial, initialDeadline, initia
         {!!errors.title && <ErrorText text={errors.title} />}
       </View>
 
+      <View style={styles.course}>
+        <View style={[styles.inputRow, { backgroundColor: colors.surfaceRaised, borderColor: colors.border }]}>
+          <Ionicons name="book-outline" size={22} color={colors.textMuted} />
+          <TextInput
+            value={course}
+            onChangeText={setCourse}
+            onFocus={() => setSuggesting(true)}
+            placeholder={t("form.course.placeholder")}
+            placeholderTextColor={colors.textMuted}
+            style={[styles.courseInput, { color: colors.text }]}
+            maxLength={MAX_COURSE_LENGTH}
+            autoCapitalize="words"
+            accessibilityLabel={t("form.course")}
+          />
+        </View>
+        {suggestions.length > 0 && (
+          <View style={styles.extras}>
+            {suggestions.map((name) => (
+              <Chip
+                key={name}
+                label={name}
+                tone="soft"
+                onPress={() => {
+                  hapticSelection();
+                  setCourse(name);
+                  setSuggesting(false);
+                }}
+                accessibilityLabel={t("form.course.choose.a11y", { course: name })}
+                style={styles.suggestion}
+              />
+            ))}
+          </View>
+        )}
+      </View>
+
       <View>
         <View style={styles.categories} accessibilityRole="radiogroup" accessibilityLabel={t("form.category")}>
           {ordered.map((category) => {
@@ -208,10 +301,7 @@ export function TaskForm({ heading, categories, initial, initialDeadline, initia
             return (
               <Pressable
                 key={category.id}
-                onPress={() => {
-                  hapticSelection();
-                  setCategoryId(category.id);
-                }}
+                onPress={() => chooseCategory(category)}
                 accessibilityRole="radio"
                 accessibilityState={{ selected }}
                 accessibilityLabel={categoryLabel(category.name)}
@@ -240,10 +330,11 @@ export function TaskForm({ heading, categories, initial, initialDeadline, initia
       </View>
 
       <View>
+        <Label text={t(isExam ? "form.deadline.exam" : "form.deadline")} />
         <View style={styles.row}>
           <Chip
             icon="calendar-outline"
-            label={f.relativeDay(deadline, new Date()).replace(/ \d\d:\d\d$/, "") || f.shortDate(deadline)}
+            label={dayLabel(deadline)}
             onPress={() => pick("date")}
             accessibilityLabel={t("form.deadline.date.a11y", { date: f.date(deadline) })}
             style={styles.flex}
@@ -259,12 +350,14 @@ export function TaskForm({ heading, categories, initial, initialDeadline, initia
       </View>
 
       <View>
+        <Label text={t(isExam ? "form.hours.exam" : "form.hours")} />
         <View style={styles.row}>
           <View style={[styles.stepper, { backgroundColor: colors.surfaceRaised, borderColor: errors.hours ? colors.error : colors.border }]}>
             <Pressable onPress={() => step(-HOURS_STEP)} accessibilityRole="button" accessibilityLabel={t("form.hours.less")} hitSlop={8} style={styles.stepButton}>
               <Ionicons name="remove" size={24} color={colors.text} />
             </Pressable>
             <TextInput
+              ref={hoursInput}
               value={hours}
               onChangeText={setHours}
               placeholder="0"
@@ -329,6 +422,12 @@ export function TaskForm({ heading, categories, initial, initialDeadline, initia
   );
 }
 
+/** Says what the field below it is. */
+function Label({ text }: { text: string }) {
+  const colors = useColors();
+  return <Text style={[styles.label, { color: colors.textMuted }]}>{text}</Text>;
+}
+
 function ErrorText({ text }: { text: string }) {
   const colors = useColors();
   return (
@@ -357,6 +456,25 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontFamily: fonts.bold,
     paddingVertical: 14,
+  },
+  label: {
+    fontSize: 14,
+    fontFamily: fonts.bold,
+    marginBottom: 6,
+    marginLeft: 4,
+  },
+  course: {
+    gap: 8,
+    marginTop: -8,
+  },
+  courseInput: {
+    flex: 1,
+    fontSize: 16,
+    fontFamily: fonts.semibold,
+    paddingVertical: 10,
+  },
+  suggestion: {
+    maxWidth: "100%",
   },
   categories: {
     flexDirection: "row",

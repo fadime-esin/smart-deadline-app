@@ -5,6 +5,12 @@
  * its state changes:
  *   1. "atRisk"   - when the available working time falls to twice the remaining work;
  *   2. "critical" - when the available working time falls to the remaining work.
+ * With a few working hours a day these moments nearly always fall late in the
+ * evening, when it is too late to start. They are therefore brought forward
+ * to the user's reminder hour of that day (e.g. 17:00); a moment during the
+ * night goes to the reminder hour of the day before. If both would then
+ * arrive together, only the critical one is sent.
+ *
  * On top of these, the user can choose reminders of their own for a task
  * ("custom"), such as "1 day before at 20:00" or "1 hour before". They are
  * sent even when no work is left, since they remind of the deadline itself.
@@ -97,9 +103,42 @@ export function parseCustomReminders(value: string | null): CustomReminder[] {
   return valid;
 }
 
+/** The latest hour of the day at which automatic reminders are sent, unless the user chooses another one. */
+export const DEFAULT_REMINDER_HOUR = 17;
+
+/** The hours offered for automatic reminders. */
+export const REMINDER_HOURS = { min: 8, max: 22 } as const;
+
+/**
+ * Brings an automatic reminder to a useful hour. An evening moment moves
+ * forward to `reminderHour`, a moment in the night to that hour of the evening
+ * before. If that hour has already passed, the reminder is not lost: in the
+ * evening it keeps its exact moment, in the night it waits for the morning
+ * (no working time passes while the user sleeps).
+ */
+export function atUsefulHour(moment: Date, now: Date, startHour: number, reminderHour: number): Date {
+  const on = (dayOffset: number, hour: number) =>
+    new Date(moment.getFullYear(), moment.getMonth(), moment.getDate() + dayOffset, hour);
+  const morning = on(0, Math.min(startHour, reminderHour));
+  const atNight = moment.getTime() < morning.getTime();
+  const at = atNight ? on(-1, reminderHour) : on(0, reminderHour);
+  if (!atNight && moment.getTime() <= at.getTime()) return moment;
+  if (at.getTime() > now.getTime()) return at;
+  return atNight ? morning : moment;
+}
+
 export interface PlannedReminder {
   kind: ReminderKind;
   at: Date;
+}
+
+export interface ReminderOptions {
+  /** The reminders the user chose for the task. */
+  custom?: readonly CustomReminder[];
+  /** Automatic reminders are sent at this hour of the day at the latest. */
+  reminderHour?: number;
+  /** True if the task is shown as Critical already (it does not fit next to the others): "at risk" would be old news. */
+  late?: boolean;
 }
 
 /** The reminders of a task that still lie in the future, earliest first. */
@@ -108,13 +147,18 @@ export function plannedReminders(
   workLeft: number,
   now: Date,
   time: WorkTime,
-  custom: readonly CustomReminder[] = [],
+  { custom = [], reminderHour = DEFAULT_REMINDER_HOUR, late = false }: ReminderOptions = {},
 ): PlannedReminder[] {
   const reminders: PlannedReminder[] = [];
   if (workLeft > 0) {
-    const atRisk = momentWithHoursLeft(deadline, workLeft / AT_RISK_RATIO, now, time);
-    if (atRisk) reminders.push({ kind: "atRisk", at: atRisk });
-    const critical = momentWithHoursLeft(deadline, workLeft, now, time);
+    const reminderAt = (hoursLeft: number) => {
+      const moment = momentWithHoursLeft(deadline, hoursLeft, now, time);
+      const at = moment && atUsefulHour(moment, now, time.startHour, reminderHour);
+      return at && at.getTime() < deadline.getTime() ? at : moment;
+    };
+    const atRisk = late ? null : reminderAt(workLeft / AT_RISK_RATIO);
+    const critical = reminderAt(workLeft);
+    if (atRisk && (!critical || atRisk.getTime() < critical.getTime())) reminders.push({ kind: "atRisk", at: atRisk });
     if (critical) reminders.push({ kind: "critical", at: critical });
   }
   for (const reminder of custom) {

@@ -22,6 +22,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "@/components/Button";
 import { UrgencyMark } from "@/components/UrgencyMark";
@@ -31,7 +32,8 @@ import { hapticSelection } from "@/services/haptics";
 import { fonts, radius, useColors } from "@/theme/colors";
 
 /**
- * First-run tour: Tik walks the user through the real screens. Each step
+ * First-run tour: Tik walks the user through the real screens in a few
+ * steps (only what a first-time user cannot guess). Each step
  * dims the app, cuts a bright hole around one part of a screen (a "target")
  * and explains it in a card with Next / Skip buttons. It starts by itself
  * the first time the app opens, and can be watched again from Settings.
@@ -44,7 +46,7 @@ type Route = "/" | "/tasks" | "/week";
 interface Step {
   /** The tab that must be open for this step. */
   route: Route;
-  /** The part of the screen to point at; none for the welcome and goodbye cards. */
+  /** The part of the screen to point at; without one the card stands in the middle. */
   target?: string;
   text: TranslationKey;
   pose: keyof typeof POSES;
@@ -61,15 +63,9 @@ const POSES = {
 } as const;
 
 const STEPS: readonly Step[] = [
-  { route: "/", text: "tour.welcome", pose: "wave" },
-  { route: "/", target: "focus.hero", text: "tour.hero", pose: "point" },
-  { route: "/", target: "focus.streak", text: "tour.streak", pose: "cheer" },
-  { route: "/", target: "focus.week", text: "tour.days", pose: "point" },
-  { route: "/", target: "dock.tabs", text: "tour.tabs", pose: "point" },
+  { route: "/", target: "focus.hero", text: "tour.hero", pose: "wave" },
   { route: "/", target: "dock.add", text: "tour.add", pose: "point" },
-  { route: "/tasks", target: "tasks.filters", text: "tour.filters", pose: "clipboard" },
-  { route: "/tasks", text: "tour.marks", pose: "read", legend: true },
-  { route: "/week", target: "week.strip", text: "tour.strip", pose: "point" },
+  { route: "/tasks", text: "tour.marks", pose: "clipboard", legend: true },
   { route: "/week", target: "week.plan", text: "tour.plan", pose: "read" },
   { route: "/", target: "focus.settings", text: "tour.settings", pose: "point" },
   { route: "/", text: "tour.done", pose: "cheer" },
@@ -110,11 +106,14 @@ export function TourTarget({ id, children, style }: { id: string; children: Reac
   );
 }
 
-/** How long the tour keeps re-measuring a target after a step starts (screens may still be moving). */
-const MEASURE_FOR_MS = 1500;
+/** How often the tour measures its target again (a screen may still be moving or loading). */
 const MEASURE_EVERY_MS = 100;
 /** Space between a target and its bright frame. */
 const PAD = 8;
+/** Space between the frame and the card. */
+const CARD_GAP = 14;
+/** The least space between the card and the edge of the screen. */
+const EDGE = 12;
 
 export function TourProvider({ children }: { children: ReactNode }) {
   const db = useSQLiteContext();
@@ -176,6 +175,8 @@ function TourOverlay({
   const colors = useColors();
   const { t } = useI18n();
   const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const [cardHeight, setCardHeight] = useState(0);
   const current = STEPS[step];
   const last = step === STEPS.length - 1;
   // Where the target of a step is. The step is kept with it, so a position that
@@ -188,9 +189,7 @@ function TourOverlay({
   useEffect(() => {
     router.navigate(current.route);
     if (!current.target) return;
-    const started = Date.now();
     const timer = setInterval(() => {
-      if (Date.now() - started > MEASURE_FOR_MS) clearInterval(timer);
       targets.get(current.target!)?.measureInWindow((x, y, w, h) => {
         if (w <= 0 || h <= 0) return;
         setFound((old) =>
@@ -224,13 +223,17 @@ function TourOverlay({
     bottom: Math.min(height, rect.y + rect.height + PAD),
   };
   const dim = "rgba(0,0,0,0.62)";
-  // The card goes below a target in the top half of the screen, above one in the bottom half.
-  const below = hole && (hole.top + hole.bottom) / 2 < height / 2;
-  const cardPlace: ViewStyle = !hole
-    ? { top: 0, bottom: 0, justifyContent: "center" }
-    : below
-      ? { top: hole.bottom + 14 }
-      : { bottom: height - hole.top + 14 };
+  // The card goes below a target in the top half of the screen, above one in
+  // the bottom half. On a small screen a large target may leave too little
+  // room: the card then stands at the top and covers a part of the target, so
+  // that its buttons can always be reached.
+  let cardPlace: ViewStyle = { top: 0, bottom: 0, justifyContent: "center" };
+  if (hole) {
+    const below = (hole.top + hole.bottom) / 2 < height / 2;
+    const room = below ? height - insets.bottom - hole.bottom : hole.top - insets.top;
+    if (cardHeight + CARD_GAP + EDGE > room) cardPlace = { top: insets.top + EDGE };
+    else cardPlace = below ? { top: hole.bottom + CARD_GAP } : { bottom: height - hole.top + CARD_GAP };
+  }
 
   return (
     <View style={StyleSheet.absoluteFill} accessibilityViewIsModal>
@@ -263,6 +266,7 @@ function TourOverlay({
         <View
           style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.shadow }]}
           accessible={false}
+          onLayout={(event) => setCardHeight(event.nativeEvent.layout.height)}
         >
           <View style={styles.top}>
             <Image source={POSES[current.pose]} style={styles.tik} contentFit="contain" accessible={false} />

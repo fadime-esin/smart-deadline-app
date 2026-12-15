@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 import { Sheet } from "@/components/Sheet";
 import { TaskForm } from "@/components/TaskForm";
-import { listCategories, type Category } from "@/db/tasks";
+import { listCategories, listCourses, type Category } from "@/db/tasks";
 import { useI18n } from "@/i18n";
 import { hapticSuccess } from "@/services/haptics";
 import { checkWorkload, saveTask } from "@/services/taskService";
@@ -27,9 +27,11 @@ export default function NewTaskSheet() {
   const { t } = useI18n();
   const { date, urgent } = useLocalSearchParams<{ date?: string; urgent?: string }>();
   const [categories, setCategories] = useState<Category[]>([]);
+  const [courses, setCourses] = useState<string[]>([]);
 
   useEffect(() => {
     listCategories(db).then(setCategories);
+    listCourses(db).then(setCourses);
   }, [db]);
 
   return (
@@ -37,6 +39,7 @@ export default function NewTaskSheet() {
       <TaskForm
         heading={t(urgent === "1" ? "screen.urgentTask" : "screen.newTask")}
         categories={categories}
+        courses={courses}
         initialDeadline={deadlineFromParam(date)}
         initialUrgent={urgent === "1"}
         submitLabel={t("form.add")}

@@ -8,18 +8,30 @@ import Animated from "react-native-reanimated";
 import { Button } from "@/components/Button";
 import { CategoryTile } from "@/components/CategoryTile";
 import { Chip } from "@/components/Chip";
+import { EstimateUsedUp } from "@/components/EstimateUsedUp";
 import { Ring } from "@/components/Ring";
 import { Sheet } from "@/components/Sheet";
 import { Title } from "@/components/Title";
 import { UrgencyMark } from "@/components/UrgencyMark";
+import { WorkedQuestion } from "@/components/WorkedQuestion";
 import { listSessions, type WorkSession } from "@/db/sessions";
 import { getFocusSession } from "@/db/settings";
 import { getTask, type Task } from "@/db/tasks";
 import { useTaskData } from "@/hooks/useTaskData";
 import { useI18n } from "@/i18n";
-import { plannedWork, remainingWork } from "@/logic/priority";
+import { MS_PER_HOUR } from "@/logic/capacity";
+import {
+  elapsedMs,
+  focusTargetHours,
+  loggableHours,
+  looksForgotten,
+  workedUntil,
+  type FocusSession,
+} from "@/logic/focus";
+import { estimateUsedUp, plannedWork, remainingWork } from "@/logic/priority";
+import { discardFocus, finishFocus } from "@/services/focusService";
 import { hapticLight, hapticSuccess } from "@/services/haptics";
-import { completeTask, deleteTask, logWork, removeSession, restoreTask } from "@/services/taskService";
+import { completeTask, deleteTask, logWork, needMoreTime, removeSession, restoreTask } from "@/services/taskService";
 import { fonts, radius, useColors } from "@/theme/colors";
 import { fadeIn } from "@/theme/motion";
 import type { IconName } from "@/theme/icons";
@@ -31,6 +43,7 @@ const QUICK_LOG = [0.25, 0.5, 1, 1.5, 2] as const;
  * Details of one task in a sheet: a ring with the progress, the deadline and
  * the work left, and four round actions (start the focus timer, log time,
  * edit, mark as done). Logged sessions and deleting are one tap further.
+ * When the estimated time is used up, it asks whether the task is finished.
  */
 export default function TaskDetailSheet() {
   const db = useSQLiteContext();
@@ -43,6 +56,9 @@ export default function TaskDetailSheet() {
   const [logging, setLogging] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [logged, setLogged] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  /** The open focus session of this task if its timer seems to have been forgotten, while the question is shown. */
+  const [forgotten, setForgotten] = useState<{ session: FocusSession; at: Date } | null>(null);
 
   const load = useCallback(async () => {
     const taskId = Number(id);
@@ -102,10 +118,57 @@ export default function TaskDetailSheet() {
     await Promise.all([load(), data.reload()]);
   }
 
+  const plannedToday = data.plan.days[0].allocations.find((a) => a.taskId === current.id)?.hours ?? 0;
+  const targetHours = focusTargetHours(plannedToday, left);
+
   async function complete() {
+    if (busy) return;
+    // An open timer of this task is logged with it, so a forgotten one is checked first.
+    const session = await getFocusSession(db);
+    const at = new Date();
+    if (session?.taskId === current.id && looksForgotten(elapsedMs(session, at), targetHours)) {
+      setForgotten({ session, at });
+      return;
+    }
+    setBusy(true);
     hapticSuccess();
     await completeTask(db, current);
     router.back();
+  }
+
+  /** The time really worked in a forgotten session is known: logs it and marks the task as done. */
+  async function completeAfter({ session, at }: { session: FocusSession; at: Date }, hours: number) {
+    setBusy(true);
+    const worked = loggableHours(Math.round(hours * MS_PER_HOUR));
+    if (worked > 0) await finishFocus(db, session, { hours: worked, until: workedUntil(session, worked, at) });
+    else await discardFocus(db);
+    hapticSuccess();
+    await completeTask(db, current);
+    router.back();
+  }
+
+  async function addTime(hours: number) {
+    setBusy(true);
+    try {
+      hapticSuccess();
+      await needMoreTime(db, current.id, hours);
+      await Promise.all([load(), data.reload()]);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (forgotten) {
+    return (
+      <Sheet tik={{ pose: "worried" }} onClose={() => setForgotten(null)}>
+        <WorkedQuestion
+          measured={elapsedMs(forgotten.session, forgotten.at) / MS_PER_HOUR}
+          target={targetHours}
+          onAnswer={(hours) => void completeAfter(forgotten, hours)}
+          disabled={busy}
+        />
+      </Sheet>
+    );
   }
 
   function confirmDelete() {
@@ -144,7 +207,16 @@ export default function TaskDetailSheet() {
     <Sheet tik={{ pose }}>
       <View style={styles.header}>
         <CategoryTile category={current.categoryName} size={46} />
-        <Text style={[styles.category, { color: colors.textMuted }]}>{category(current.categoryName)}</Text>
+        <View style={styles.category}>
+          <Text style={[styles.categoryText, { color: colors.textMuted }]} numberOfLines={1}>
+            {category(current.categoryName)}
+          </Text>
+          {current.course && (
+            <Text style={[styles.categoryText, { color: colors.text }]} numberOfLines={1}>
+              {current.course}
+            </Text>
+          )}
+        </View>
         {active && <UrgencyMark state={state} urgent={current.urgent} size={32} labeled />}
       </View>
       <Title size={38} numberOfLines={3}>
@@ -177,6 +249,10 @@ export default function TaskDetailSheet() {
         <Animated.View entering={fadeIn}>
           <Chip icon="checkmark" label={`+${f.hours(logged)}`} style={styles.alignStart} accessibilityLabel={t("detail.logged.toast", { hours: f.hours(logged) })} />
         </Animated.View>
+      )}
+
+      {active && estimateUsedUp({ workLeft: left, loggedHours: current.loggedHours }) && (
+        <EstimateUsedUp onDone={() => void complete()} onMore={(hours) => void addTime(hours)} disabled={busy} />
       )}
 
       {active ? (
@@ -300,6 +376,8 @@ const styles = StyleSheet.create({
   },
   category: {
     flex: 1,
+  },
+  categoryText: {
     fontSize: 15,
     fontFamily: fonts.bold,
   },

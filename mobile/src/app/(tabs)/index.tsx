@@ -1,11 +1,13 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import Animated from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "@/components/Button";
 import { Chip } from "@/components/Chip";
+import { OverloadHint } from "@/components/OverloadHint";
 import { Ring } from "@/components/Ring";
 import { Screen } from "@/components/Screen";
 import { Tik, type TikPose } from "@/components/Tik";
@@ -15,6 +17,7 @@ import { UrgencyMark } from "@/components/UrgencyMark";
 import { useTaskData, type RankedTask } from "@/hooks/useTaskData";
 import { useI18n, type TranslationKey } from "@/i18n";
 import { elapsedMs, formatClock, isRunning } from "@/logic/focus";
+import { estimateUsedUp } from "@/logic/priority";
 import { hapticLight } from "@/services/haptics";
 import { fonts, radius, useColors } from "@/theme/colors";
 import { fadeIn } from "@/theme/motion";
@@ -37,6 +40,9 @@ function greetingKey(hour: number): TranslationKey {
   return "greeting.evening";
 }
 
+/** Below this height (without the system bars) the Focus tab is drawn smaller, so the Start button stays above the dock. */
+const COMPACT_HEIGHT = 740;
+
 const openTask = (id: number) => router.push({ pathname: "/task/[id]", params: { id: String(id) } });
 const openFocus = (id: number) => router.push({ pathname: "/focus/[id]", params: { id: String(id) } });
 
@@ -44,13 +50,16 @@ const openFocus = (id: number) => router.push({ pathname: "/focus/[id]", params:
  * Focus tab, the home screen: ONE thing to do now. A big card shows the task
  * the plan gives the first working time today (urgent tasks first, then the
  * nearest deadline) with a Start button for the focus timer. Everything else
- * is small: the week's study days, the streak, the next tasks as chips, and
- * a warning chip when the workload does not fit.
+ * is small: the week's study days, the streak, the next tasks as chips, tasks
+ * whose estimated time is used up (finished or not?), and a warning chip when
+ * the workload does not fit.
  */
 export default function FocusScreen() {
   const colors = useColors();
   const { t, f } = useI18n();
   const data = useTaskData();
+  const insets = useSafeAreaInsets();
+  const compact = useWindowDimensions().height - insets.top - insets.bottom < COMPACT_HEIGHT;
   const { ranked, plan, now, focus, advice } = data;
   const byId = new Map(ranked.map((task) => [task.id, task]));
 
@@ -62,6 +71,10 @@ export default function FocusScreen() {
   const next = (planned.length > 0 ? planned.map((a) => byId.get(a.taskId)!) : ranked)
     .filter((task) => task.id !== hero?.id && task.priority.state !== "overdue")
     .slice(0, 3);
+  // Not in the plan any more (no work left), but nobody has said that they are finished.
+  const usedUp = ranked.filter(
+    (task) => estimateUsedUp(task) && task.priority.state !== "overdue" && task.id !== hero?.id,
+  );
 
   const name = data.settings.userName.trim();
   const greeting = t(greetingKey(now.getHours()));
@@ -93,14 +106,12 @@ export default function FocusScreen() {
         <Title size={36} underline={false} style={styles.greeting} numberOfLines={2}>
           {name ? t("greeting.withName", { greeting, name }) : greeting}
         </Title>
-        <TourTarget id="focus.streak">
-          <Chip
-            icon="flame"
-            iconColor={data.streak > 0 ? "#f08a24" : colors.textMuted}
-            label={String(data.streak)}
-            accessibilityLabel={t("streak.a11y", { count: data.streak })}
-          />
-        </TourTarget>
+        <Chip
+          icon="flame"
+          iconColor={data.streak > 0 ? "#f08a24" : colors.textMuted}
+          label={String(data.streak)}
+          accessibilityLabel={t("streak.a11y", { count: data.streak })}
+        />
         <TourTarget id="focus.settings">
           <Chip
             icon="settings-outline"
@@ -110,43 +121,41 @@ export default function FocusScreen() {
         </TourTarget>
       </View>
 
-      <TourTarget id="focus.week">
-        <View
-          style={styles.week}
-          accessible
-          accessibilityLabel={t("week.studied.a11y", {
-            days:
-              WEEK.filter((_, i) => data.week[i])
-                .map((key) => t(key))
-                .join(", ") || "-",
-          })}
-        >
-          {WEEK.map((key, index) => {
-            const isToday = (now.getDay() + 6) % 7 === index;
-            const studied = data.week[index];
-            return (
-              <View key={key} style={styles.day}>
-                <Text style={[styles.dayLetter, { color: isToday ? colors.text : colors.textMuted }]}>{t(key)}</Text>
-                <View
-                  style={[
-                    styles.dot,
-                    {
-                      backgroundColor: studied ? colors.ring : colors.ringTrack,
-                    },
-                    isToday && {
-                      borderColor: colors.primary,
-                      borderWidth: 3,
-                      backgroundColor: studied ? colors.ring : colors.primary,
-                    },
-                  ]}
-                >
-                  {studied && <Ionicons name="checkmark" size={12} color={colors.background} />}
-                </View>
+      <View
+        style={styles.week}
+        accessible
+        accessibilityLabel={t("week.studied.a11y", {
+          days:
+            WEEK.filter((_, i) => data.week[i])
+              .map((key) => t(key))
+              .join(", ") || "-",
+        })}
+      >
+        {WEEK.map((key, index) => {
+          const isToday = (now.getDay() + 6) % 7 === index;
+          const studied = data.week[index];
+          return (
+            <View key={key} style={styles.day}>
+              <Text style={[styles.dayLetter, { color: isToday ? colors.text : colors.textMuted }]}>{t(key)}</Text>
+              <View
+                style={[
+                  styles.dot,
+                  {
+                    backgroundColor: studied ? colors.ring : colors.ringTrack,
+                  },
+                  isToday && {
+                    borderColor: colors.primary,
+                    borderWidth: 3,
+                    backgroundColor: studied ? colors.ring : colors.primary,
+                  },
+                ]}
+              >
+                {studied && <Ionicons name="checkmark" size={12} color={colors.background} />}
               </View>
-            );
-          })}
-        </View>
-      </TourTarget>
+            </View>
+          );
+        })}
+      </View>
 
       {overdue.length > 0 && (
         <Chip
@@ -165,12 +174,17 @@ export default function FocusScreen() {
       <TourTarget id="focus.hero" style={styles.heroArea}>
         <Tik
           pose={pose}
-          size={pose === "point" || pose === "read" ? 112 : 132}
+          size={compact && hero ? 72 : pose === "point" || pose === "read" ? 112 : 132}
           say={say || undefined}
           style={styles.tik}
         />
         {hero ? (
-          <HeroCard task={hero} plannedToday={plannedFor(hero.id)} running={focus?.taskId === hero.id ? focus : null} />
+          <HeroCard
+            task={hero}
+            plannedToday={plannedFor(hero.id)}
+            running={focus?.taskId === hero.id ? focus : null}
+            compact={compact}
+          />
         ) : data.loaded && ranked.length === 0 ? (
           <Animated.View
             entering={fadeIn}
@@ -188,19 +202,38 @@ export default function FocusScreen() {
       </TourTarget>
 
       {advice.length > 0 && (
-        <Chip
-          tone="danger"
-          icon="alert-circle"
-          label={t("focus.overload", {
-            hours: f.hoursShort(advice.reduce((sum, a) => sum + a.hoursShort, 0)),
-            day: f.relativeDay(advice[0].deadline, now),
-          })}
-          accessibilityLabel={t("focus.overload.a11y", {
-            hours: f.hours(advice.reduce((sum, a) => sum + a.hoursShort, 0)),
-          })}
-          onPress={() => router.push("/week")}
-          style={styles.alignStart}
-        />
+        <View style={styles.overload}>
+          <Chip
+            tone="danger"
+            icon="alert-circle"
+            label={t("focus.overload", {
+              hours: f.hoursShort(advice.reduce((sum, a) => sum + a.hoursShort, 0)),
+              day: f.relativeDay(advice[0].deadline, now),
+            })}
+            accessibilityLabel={t("focus.overload.a11y", {
+              hours: f.hours(advice.reduce((sum, a) => sum + a.hoursShort, 0)),
+            })}
+            onPress={() => router.push("/week")}
+            style={styles.alignStart}
+          />
+          {data.hoursAdvice && <OverloadHint advice={data.hoursAdvice} titles={data.titles} />}
+        </View>
+      )}
+
+      {usedUp.length > 0 && (
+        <View style={styles.nextRow}>
+          {usedUp.map((task) => (
+            <Chip
+              key={task.id}
+              icon="help-circle"
+              tone="soft"
+              label={t("usedUp.home", { title: task.title })}
+              onPress={() => openTask(task.id)}
+              accessibilityLabel={t("usedUp.home.a11y", { title: task.title })}
+              style={styles.nextChip}
+            />
+          ))}
+        </View>
       )}
 
       {next.length > 0 && (
@@ -231,10 +264,12 @@ function HeroCard({
   task,
   plannedToday,
   running,
+  compact,
 }: {
   task: RankedTask;
   plannedToday: number;
   running: ReturnType<typeof useTaskData>["focus"];
+  compact: boolean;
 }) {
   const colors = useColors();
   const { t, f, category } = useI18n();
@@ -251,7 +286,11 @@ function HeroCard({
   return (
     <Animated.View
       entering={fadeIn}
-      style={[styles.hero, { backgroundColor: colors.primarySoft, borderColor: colors.primary }]}
+      style={[
+        styles.hero,
+        compact && styles.heroCompact,
+        { backgroundColor: colors.primarySoft, borderColor: colors.primary },
+      ]}
     >
       <Pressable
         onPress={() => openTask(task.id)}
@@ -261,26 +300,33 @@ function HeroCard({
           category: category(task.categoryName),
           level: t(`urgency.${task.priority.state}`),
         })}
-        style={styles.heroTop}
+        style={compact ? styles.heroTopCompact : styles.heroTop}
       >
-        <Title size={38} underline numberOfLines={2}>
+        <Title size={compact ? 28 : 38} underline numberOfLines={compact ? 1 : 2}>
           {task.title}
         </Title>
-        <UrgencyMark state={task.priority.state} urgent={task.urgent} size={34} labeled />
+        {!!task.course && (
+          <Text style={[styles.course, { color: colors.textMuted }]} numberOfLines={1}>
+            {task.course}
+          </Text>
+        )}
+        <UrgencyMark state={task.priority.state} urgent={task.urgent} size={compact ? 26 : 34} labeled />
       </Pressable>
 
       <View style={styles.heroMiddle}>
-        <Ring size={132} stroke={11} progress={done}>
+        <Ring size={compact ? 96 : 132} stroke={compact ? 9 : 11} progress={done}>
           {running ? (
             <>
-              <Text style={[styles.ringBig, { color: colors.text }]}>{formatClock(elapsedMs(running, clock))}</Text>
+              <Text style={[styles.ringBig, compact && styles.ringBigCompact, { color: colors.text }]}>
+                {formatClock(elapsedMs(running, clock))}
+              </Text>
               <Text style={[styles.ringSmall, { color: colors.textMuted }]}>
                 {isRunning(running) ? t("focus.running") : t("focus.paused")}
               </Text>
             </>
           ) : (
             <>
-              <Text style={[styles.ringBig, { color: colors.text }]}>
+              <Text style={[styles.ringBig, compact && styles.ringBigCompact, { color: colors.text }]}>
                 {f.hoursShort(plannedToday || task.workLeft)}
               </Text>
               <Text style={[styles.ringSmall, { color: colors.textMuted }]}>
@@ -362,6 +408,9 @@ const styles = StyleSheet.create({
   alignStart: {
     alignSelf: "flex-start",
   },
+  overload: {
+    gap: 6,
+  },
   heroArea: {
     marginTop: 4,
   },
@@ -376,8 +425,19 @@ const styles = StyleSheet.create({
     padding: 22,
     gap: 18,
   },
+  heroCompact: {
+    padding: 16,
+    gap: 12,
+  },
   heroTop: {
     gap: 10,
+  },
+  heroTopCompact: {
+    gap: 4,
+  },
+  course: {
+    fontSize: 15,
+    fontFamily: fonts.bold,
   },
   actions: {
     flexDirection: "row",
@@ -396,6 +456,9 @@ const styles = StyleSheet.create({
     fontSize: 30,
     fontFamily: fonts.heavy,
     fontVariant: ["tabular-nums"],
+  },
+  ringBigCompact: {
+    fontSize: 22,
   },
   ringSmall: {
     fontSize: 14,

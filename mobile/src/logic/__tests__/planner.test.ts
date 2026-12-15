@@ -1,5 +1,6 @@
-import { addedShortfalls, overloadAdvice, planWork } from "../planner";
+import { addedShortfalls, hoursAdvice, overloadAdvice, planWork, reduceFirst } from "../planner";
 import { workTime } from "../capacity";
+import { rankTasks } from "../priority";
 import { ALL_HOURS, at, FOUR_A_DAY, fresh, MONDAY_8AM } from "../__fixtures__/time";
 
 const ALL = fresh(ALL_HOURS, MONDAY_8AM);
@@ -104,6 +105,35 @@ describe("planWork with urgent tasks", () => {
   });
 });
 
+describe("planWork and the task list", () => {
+  it("plan the tasks in the same order as the list shows them", () => {
+    const tasks = [
+      { id: 1, deadline: at(5, 10), workLeft: 12, weight: 1.5 },
+      { id: 2, deadline: at(3, 14), workLeft: 1, weight: 1.2 },
+      { id: 3, deadline: at(5, 10), workLeft: 2, weight: 1.3 },
+      { id: 4, deadline: at(9, 23, 59), workLeft: 1, weight: 1, urgent: true },
+      { id: 5, deadline: at(3, 14), workLeft: 1.5, weight: 1.2 },
+    ];
+    const listed = rankTasks(tasks, MONDAY_8AM, ALL).map((task) => task.id);
+    const planned = planWork(tasks, MONDAY_8AM, ALL).days[0].allocations.map((a) => a.taskId);
+    expect(listed).toEqual([4, 5, 2, 1, 3]);
+    expect(listed.filter((id) => planned.includes(id))).toEqual(planned);
+  });
+
+  it("plans nothing in the night before a morning exam", () => {
+    // Monday 23:00, exam on Tuesday at 10:00, the day starts at 08:00.
+    const now = at(2, 23);
+    const plan = planWork(
+      [{ id: 1, deadline: at(3, 10), workLeft: 6, weight: 1.5 }],
+      now,
+      workTime(FOUR_A_DAY, now, 0, { startHour: 8 }),
+    );
+    expect(hoursFor(plan, 0)).toEqual({ 1: 1 });
+    expect(hoursFor(plan, 1)).toEqual({ 1: 2 });
+    expect(plan.shortfalls[0].hoursShort).toBeCloseTo(3);
+  });
+});
+
 describe("addedShortfalls", () => {
   const added = (...args: Parameters<typeof addedShortfalls>) =>
     addedShortfalls(...args).map((s) => [s.taskId, Number(s.hoursShort.toFixed(2))]);
@@ -132,6 +162,90 @@ describe("addedShortfalls", () => {
   });
 });
 
+describe("hoursAdvice", () => {
+  const task = (id: number, deadline: Date, workLeft: number) => ({ id, deadline, workLeft, weight: 1 });
+
+  it("says nothing while all the work fits", () => {
+    expect(hoursAdvice([task(1, at(4, 8), 6)], MONDAY_8AM, FOUR)).toBeNull();
+  });
+
+  it("names the one day whose hours need to be raised, and to how many", () => {
+    // Due on Monday at midnight: only Monday can help, whatever the later days have.
+    expect(hoursAdvice([task(1, at(3, 0), 6.2)], MONDAY_8AM, FOUR)).toEqual({ kind: "day", date: at(2, 0), hours: 6.5 });
+  });
+
+  it("uses a day with short hours of its own, and works around days that are full already", () => {
+    // Tuesday is set to 1 h: raising it to 5 h gives the missing 4 h.
+    const time = workTime(FOUR_A_DAY, MONDAY_8AM, 0, { dayHours: { "2026-11-03": 1 } });
+    expect(hoursAdvice([task(1, at(5, 0), 13)], MONDAY_8AM, time)).toEqual({ kind: "day", date: at(3, 0), hours: 5 });
+  });
+
+  it("spreads the work over all days rather than asking for one very long day", () => {
+    // 20 h in three days of 4 h: 12 h on one day, or 7 h on each.
+    expect(hoursAdvice([task(1, at(5, 0), 20)], MONDAY_8AM, FOUR)).toEqual({ kind: "everyDay", hours: 7 });
+  });
+
+  it("says that no working hours help when the clock is the limit", () => {
+    // 21:00, due at midnight, 6 h of work: raising the hours cannot change the missing 3 h.
+    const now = at(2, 21);
+    const late = [task(1, at(3, 0), 6)];
+    expect(planWork(late, now, fresh(ALL_HOURS, now)).shortfalls[0].hoursShort).toBeCloseTo(3);
+    expect(hoursAdvice(late, now, fresh(FOUR_A_DAY, now))).toEqual({
+      kind: "noTime",
+      taskId: 1,
+      hoursLeft: 3,
+      fixed: false,
+    });
+  });
+
+  it("does not ask for days longer than anyone can work, but says how much work is too much", () => {
+    // 36 h in three days of at most 10 h: 6 h have to go.
+    const late = { ...task(1, at(5, 0), 36), fixed: true };
+    expect(hoursAdvice([late], MONDAY_8AM, FOUR)).toEqual({ kind: "tooMuch", hours: 12, cut: 6, fixed: true });
+    // Homework next to the exam could be postponed. It is due last, so it is the one that does not fit.
+    const tasks = [{ ...task(1, at(5, 0), 30), fixed: true }, task(2, at(5, 0), 5.2)];
+    expect(hoursAdvice(tasks, MONDAY_8AM, FOUR)).toEqual({ kind: "tooMuch", hours: 12, cut: 5.5, fixed: false });
+    // Two minutes past 15:00, about 20 of 25 h can be worked: "5 h too much", not 5.5 h.
+    const now = at(2, 15, 2);
+    const time = workTime(FOUR_A_DAY, now, 0, { startHour: 8 });
+    expect(hoursAdvice([task(1, at(4, 9), 25)], now, time)).toMatchObject({ kind: "tooMuch", cut: 5 });
+    // With 16 h a day it would be 25.97 h: that is said as 26 h.
+    expect(hoursAdvice([task(1, at(4, 9), 30)], now, time)).toMatchObject({ kind: "noTime", hoursLeft: 26 });
+  });
+
+  it("keeps free days free as long as the other days are enough", () => {
+    // Tuesday is free. 18 h until Wednesday night: 9 h on Monday and on Wednesday, not 6 h on all three days.
+    const time = workTime(FOUR_A_DAY, MONDAY_8AM, 0, { dayHours: { "2026-11-03": 0 } });
+    expect(hoursAdvice([task(1, at(5, 0), 18)], MONDAY_8AM, time)).toEqual({
+      kind: "everyDay",
+      hours: 9,
+      freeDays: "kept",
+    });
+    // One day is only suggested if it is a working day.
+    expect(hoursAdvice([task(1, at(5, 0), 11)], MONDAY_8AM, time)).toEqual({ kind: "day", date: at(2, 0), hours: 7 });
+    // 24 h would need 12 h on each of the two days: only then the free day is needed.
+    expect(hoursAdvice([task(1, at(5, 0), 24)], MONDAY_8AM, time)).toEqual({
+      kind: "everyDay",
+      hours: 8,
+      freeDays: "used",
+    });
+  });
+
+  it("still asks for ten hours a day", () => {
+    expect(hoursAdvice([task(1, at(5, 0), 30)], MONDAY_8AM, FOUR)).toEqual({ kind: "everyDay", hours: 10 });
+  });
+
+  it("finds hours that make every late task fit, not only the first", () => {
+    const tasks = [task(1, at(3, 0), 5), task(2, at(3, 0), 2)];
+    expect(hoursAdvice(tasks, MONDAY_8AM, FOUR)).toEqual({ kind: "day", date: at(2, 0), hours: 7 });
+  });
+
+  it("counts the hours already worked today", () => {
+    const time = workTime(FOUR_A_DAY, MONDAY_8AM, 2);
+    expect(hoursAdvice([task(1, at(3, 0), 5)], MONDAY_8AM, time)).toEqual({ kind: "day", date: at(2, 0), hours: 7 });
+  });
+});
+
 describe("overloadAdvice", () => {
   it("suggests reducing less important tasks that are due earlier", () => {
     const tasks = [
@@ -152,5 +266,37 @@ describe("overloadAdvice", () => {
     ];
     const advice = overloadAdvice(planWork(tasks, MONDAY_8AM, ALL), tasks);
     expect(advice[0].reduceFirst).toEqual([]);
+  });
+});
+
+describe("reduceFirst", () => {
+  it("names each task once for all late tasks, least important first", () => {
+    const tasks = [
+      { id: 1, deadline: at(3, 0), workLeft: 2, weight: 1.2 },
+      { id: 2, deadline: at(3, 0), workLeft: 1, weight: 1 },
+      { id: 3, deadline: at(4, 0), workLeft: 20, weight: 1.5 },
+      { id: 4, deadline: at(5, 0), workLeft: 20, weight: 1.5 },
+    ];
+    const advice = overloadAdvice(planWork(tasks, MONDAY_8AM, FOUR), tasks);
+    expect(advice.map((a) => a.taskId)).toEqual([3, 4]);
+    expect(reduceFirst(advice, tasks)).toEqual([
+      { taskId: 2, hours: 1 },
+      { taskId: 1, hours: 2 },
+    ]);
+  });
+
+  it("stops when enough time is free", () => {
+    const tasks = [
+      { id: 1, deadline: at(3, 0), workLeft: 2, weight: 1.2 },
+      { id: 2, deadline: at(3, 0), workLeft: 1, weight: 1 },
+      { id: 3, deadline: at(4, 0), workLeft: 6, weight: 1.5 },
+    ];
+    // 9 h of work in two days of 4 h: the 1 h task alone makes the room.
+    const advice = overloadAdvice(planWork(tasks, MONDAY_8AM, FOUR), tasks);
+    expect(reduceFirst(advice, tasks)).toEqual([{ taskId: 2, hours: 1 }]);
+  });
+
+  it("has nothing to suggest without late tasks", () => {
+    expect(reduceFirst([], [{ id: 1, deadline: at(3, 0), workLeft: 2, weight: 1 }])).toEqual([]);
   });
 });

@@ -13,6 +13,9 @@ export interface Category {
   weight: number;
 }
 
+/** The category whose deadlines cannot be moved. */
+export const EXAM_CATEGORY = "Exam";
+
 export type TaskStatus = "active" | "completed";
 
 export interface Task {
@@ -22,6 +25,8 @@ export interface Task {
   /** Category weight (importance factor U_f). */
   weight: number;
   title: string;
+  /** The course the task belongs to, as typed by the user (null when none). */
+  course: string | null;
   description: string | null;
   deadline: Date;
   estimatedHours: number;
@@ -40,6 +45,7 @@ export interface Task {
 /** The values a user enters in the task form. */
 export interface TaskInput {
   title: string;
+  course: string | null;
   description: string | null;
   categoryId: number;
   deadline: Date;
@@ -54,6 +60,7 @@ interface TaskRow {
   category_name: string;
   weight: number;
   title: string;
+  course: string | null;
   description: string | null;
   deadline: string;
   estimated_hours: number;
@@ -66,7 +73,7 @@ interface TaskRow {
 }
 
 const TASK_SELECT = `
-  SELECT t.id, t.category_id, c.name AS category_name, c.weight, t.title, t.description,
+  SELECT t.id, t.category_id, c.name AS category_name, c.weight, t.title, t.course, t.description,
          t.deadline, t.estimated_hours, t.is_urgent, t.reminders, t.status, t.completed_at, t.notification_ids,
          COALESCE((SELECT SUM(s.hours) FROM work_sessions s WHERE s.task_id = t.id), 0) AS logged_hours
   FROM tasks t
@@ -80,6 +87,7 @@ function toTask(row: TaskRow): Task {
     categoryName: row.category_name,
     weight: row.weight,
     title: row.title,
+    course: row.course,
     description: row.description,
     deadline: new Date(row.deadline),
     estimatedHours: row.estimated_hours,
@@ -130,13 +138,22 @@ export async function getTask(db: SQLiteDatabase, id: number): Promise<Task | nu
   return row ? toTask(row) : null;
 }
 
+/** The courses used so far, the most recently used first (suggestions in the task form). */
+export async function listCourses(db: SQLiteDatabase): Promise<string[]> {
+  const rows = await db.getAllAsync<{ course: string }>(
+    "SELECT course FROM tasks WHERE course IS NOT NULL GROUP BY course ORDER BY MAX(id) DESC",
+  );
+  return rows.map((row) => row.course);
+}
+
 /** Inserts a new active task and returns its id. */
 export async function insertTask(db: SQLiteDatabase, input: TaskInput): Promise<number> {
   const result = await db.runAsync(
-    `INSERT INTO tasks (category_id, title, description, deadline, estimated_hours, is_urgent, reminders)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO tasks (category_id, title, course, description, deadline, estimated_hours, is_urgent, reminders)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     input.categoryId,
     input.title,
+    input.course,
     input.description,
     input.deadline.toISOString(),
     input.estimatedHours,
@@ -149,11 +166,12 @@ export async function insertTask(db: SQLiteDatabase, input: TaskInput): Promise<
 export async function updateTask(db: SQLiteDatabase, id: number, input: TaskInput): Promise<void> {
   await db.runAsync(
     `UPDATE tasks
-     SET category_id = ?, title = ?, description = ?, deadline = ?, estimated_hours = ?, is_urgent = ?,
+     SET category_id = ?, title = ?, course = ?, description = ?, deadline = ?, estimated_hours = ?, is_urgent = ?,
          reminders = ?, updated_at = ?
      WHERE id = ?`,
     input.categoryId,
     input.title,
+    input.course,
     input.description,
     input.deadline.toISOString(),
     input.estimatedHours,
@@ -162,6 +180,11 @@ export async function updateTask(db: SQLiteDatabase, id: number, input: TaskInpu
     nowIso(),
     id,
   );
+}
+
+/** Changes only the estimate of a task. */
+export async function setEstimatedHours(db: SQLiteDatabase, id: number, hours: number): Promise<void> {
+  await db.runAsync("UPDATE tasks SET estimated_hours = ?, updated_at = ? WHERE id = ?", hours, nowIso(), id);
 }
 
 export async function setNotificationIds(

@@ -1,14 +1,16 @@
 /**
  * User settings stored in the local database (report, Section 5.4):
- * the working hours per weekday, the optional safety margin, the optional
- * name used in the greeting, the language and the light/dark look of the app.
+ * the working hours per weekday and of single days, the hour the user starts
+ * working, the hour of the automatic reminders, the optional safety margin,
+ * the optional name used in the greeting, the language and the light/dark look.
  */
 
 import type { SQLiteDatabase } from "expo-sqlite";
 
 import { isLanguageSetting, type LanguageSetting } from "@/i18n/translate";
-import { MAX_DAILY_HOURS, type WeekdayHours } from "@/logic/capacity";
+import { MAX_DAILY_HOURS, type DayHours, type WeekdayHours } from "@/logic/capacity";
 import { parseSession, serializeSession, type FocusSession } from "@/logic/focus";
+import { DEFAULT_REMINDER_HOUR, REMINDER_HOURS } from "@/logic/reminders";
 
 /** "system" follows the phone's dark or light mode; "light" / "dark" fix it. */
 export type ThemeSetting = "system" | "light" | "dark";
@@ -22,6 +24,12 @@ export function isThemeSetting(value: unknown): value is ThemeSetting {
 export interface Settings {
   /** Hours available for work, indexed like Date.getDay() (0 = Sunday). */
   weekdayHours: WeekdayHours;
+  /** Single days with working hours of their own (a free day, a long day), by dayKey. */
+  dayHours: DayHours;
+  /** The hour of the day the user starts working: nothing is planned before it. */
+  startHour: number;
+  /** Automatic reminders are sent at this hour of the day at the latest. */
+  reminderHour: number;
   /** Extra time added to every estimate, e.g. 0.2 = +20%. 0 = off (the default). */
   safetyMargin: number;
   /** Optional first name for the greeting ("Good evening, ..."); empty = no name. */
@@ -35,9 +43,15 @@ export interface Settings {
 /** Longest name accepted for the greeting. */
 export const MAX_NAME_LENGTH = 30;
 
+/** The hours offered as the start of the working day. */
+export const START_HOURS = { min: 0, max: 14 } as const;
+
 /** Starting values; the user can change them on the Settings screen. */
 export const DEFAULT_SETTINGS: Settings = {
   weekdayHours: [5, 3, 3, 3, 3, 3, 5],
+  dayHours: {},
+  startHour: 8,
+  reminderHour: DEFAULT_REMINDER_HOUR,
   safetyMargin: 0,
   userName: "",
   language: "system",
@@ -50,35 +64,32 @@ export const SAFETY_MARGIN_OPTIONS = [0.1, 0.2, 0.3, 0.5, 0.75, 1] as const;
 /** Margin selected when the user first switches the safety margin on. */
 export const DEFAULT_ENABLED_MARGIN = 0.2;
 
+const isDailyHours = (value: unknown): value is number =>
+  typeof value === "number" && value >= 0 && value <= MAX_DAILY_HOURS;
+
 function isWeekdayHours(value: unknown): value is WeekdayHours {
-  return (
-    Array.isArray(value) &&
-    value.length === 7 &&
-    value.every((h) => typeof h === "number" && h >= 0 && h <= MAX_DAILY_HOURS)
+  return Array.isArray(value) && value.length === 7 && value.every(isDailyHours);
+}
+
+/** Keeps the valid entries of the stored hours of single days. */
+function parseDayHours(value: unknown): DayHours {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).filter(([day, hours]) => /^\d{4}-\d{2}-\d{2}$/.test(day) && isDailyHours(hours)),
   );
 }
 
-/** Reads the settings, falling back to the defaults for missing or damaged values. */
-export async function getSettings(db: SQLiteDatabase): Promise<Settings> {
-  const rows = await db.getAllAsync<{ key: string; value: string }>("SELECT key, value FROM settings");
-  const values = new Map(rows.map((row) => [row.key, row.value]));
+const hourIn = (value: unknown, { min, max }: { min: number; max: number }, fallback: number) =>
+  Number.isInteger(value) && (value as number) >= min && (value as number) <= max ? (value as number) : fallback;
 
-  const parse = (key: string): unknown => {
-    try {
-      const raw = values.get(key);
-      return raw === undefined ? undefined : JSON.parse(raw);
-    } catch {
-      return undefined;
-    }
-  };
-
-  const weekdayHours = parse("weekdayHours");
-  const safetyMargin = parse("safetyMargin");
-  const userName = parse("userName");
-  const language = parse("language");
-  const theme = parse("theme");
+/** Builds the settings from stored values, with the defaults for missing or damaged ones. */
+export function parseSettings(values: Readonly<Record<string, unknown>>): Settings {
+  const { weekdayHours, dayHours, startHour, reminderHour, safetyMargin, userName, language, theme } = values;
   return {
     weekdayHours: isWeekdayHours(weekdayHours) ? weekdayHours : DEFAULT_SETTINGS.weekdayHours,
+    dayHours: parseDayHours(dayHours),
+    startHour: hourIn(startHour, START_HOURS, DEFAULT_SETTINGS.startHour),
+    reminderHour: hourIn(reminderHour, REMINDER_HOURS, DEFAULT_SETTINGS.reminderHour),
     safetyMargin:
       typeof safetyMargin === "number" && safetyMargin >= 0 && safetyMargin <= 1
         ? safetyMargin
@@ -87,6 +98,20 @@ export async function getSettings(db: SQLiteDatabase): Promise<Settings> {
     language: isLanguageSetting(language) ? language : DEFAULT_SETTINGS.language,
     theme: isThemeSetting(theme) ? theme : DEFAULT_SETTINGS.theme,
   };
+}
+
+/** Reads the settings from the database. */
+export async function getSettings(db: SQLiteDatabase): Promise<Settings> {
+  const rows = await db.getAllAsync<{ key: string; value: string }>("SELECT key, value FROM settings");
+  const values: Record<string, unknown> = {};
+  for (const { key, value } of rows) {
+    try {
+      values[key] = JSON.parse(value);
+    } catch {
+      // A damaged value is left out, so its default is used.
+    }
+  }
+  return parseSettings(values);
 }
 
 /**
@@ -118,18 +143,11 @@ export async function setTourDone(db: SQLiteDatabase, done: boolean): Promise<vo
 }
 
 export async function saveSettings(db: SQLiteDatabase, settings: Settings): Promise<void> {
+  const values: Settings = { ...settings, userName: settings.userName.trim().slice(0, MAX_NAME_LENGTH) };
+  const entries = Object.entries(values);
   await db.runAsync(
-    "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?), (?, ?), (?, ?), (?, ?), (?, ?)",
-    "weekdayHours",
-    JSON.stringify(settings.weekdayHours),
-    "safetyMargin",
-    JSON.stringify(settings.safetyMargin),
-    "userName",
-    JSON.stringify(settings.userName.trim().slice(0, MAX_NAME_LENGTH)),
-    "language",
-    JSON.stringify(settings.language),
-    "theme",
-    JSON.stringify(settings.theme),
+    `INSERT OR REPLACE INTO settings (key, value) VALUES ${entries.map(() => "(?, ?)").join(", ")}`,
+    ...entries.flatMap(([key, value]) => [key, JSON.stringify(value)]),
   );
 }
 

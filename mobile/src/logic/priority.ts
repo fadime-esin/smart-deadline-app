@@ -15,10 +15,18 @@
  *   R >= 1                    -> "critical" (the work no longer fits in the time left)
  *   R >= 0.5                  -> "atRisk"   (the work needs half or more of the time left)
  *   R < 0.5                   -> "normal"
+ * R looks at one task alone. A task that does not fit next to the other tasks
+ * (the planner leaves some of its work unfinished, see planner.ts) is also
+ * "critical": it must not look fine while the app warns about missing hours.
  *
  * Urgent tasks (report, Section 5.2.4): the user can mark a task as urgent
  * ("drop everything"). The flag does not change the score or the state; it
- * only moves the task to the top of the ranking, before every other task.
+ * only moves the task to the top of the list, before every other task.
+ *
+ * Lists show the tasks in the order in which the planner gives them time
+ * (compareForPlan), so the Tasks tab and the Focus tab always agree on what
+ * comes first. The Priority Score decides between tasks of the same weight
+ * that are due at the same moment.
  *
  * Scores are never stored; they are recalculated from the current time
  * every time the task list is displayed.
@@ -40,6 +48,7 @@ export const AT_RISK_RATIO = 0.5;
 export type UrgencyState = "overdue" | "critical" | "atRisk" | "normal";
 
 export interface PriorityInput {
+  id: number;
   deadline: Date;
   /** Remaining work W_r in hours (see remainingWork). */
   workLeft: number;
@@ -71,13 +80,26 @@ export function remainingWork(estimatedHours: number, loggedHours: number, safet
   return Math.max(0, plannedWork(estimatedHours, safetyMargin) - loggedHours);
 }
 
+/** The estimate that leaves `workLeft` hours of work for a task (used when the first estimate was too short). */
+export function estimateFor(workLeft: number, loggedHours: number, safetyMargin = 0): number {
+  return (loggedHours + workLeft) / (1 + safetyMargin);
+}
+
+/** Less work than this (one minute) counts as none. */
+export const MIN_WORK_HOURS = 1 / 60;
+
+/** True if the estimated time of a task is used up. Whether it is finished, only the user knows. */
+export function estimateUsedUp(task: { workLeft: number; loggedHours: number }): boolean {
+  return task.workLeft < MIN_WORK_HOURS && task.loggedHours > 0;
+}
+
 /** Clock hours from `now` until `deadline` (negative if the deadline has passed). */
 export function hoursUntil(deadline: Date, now: Date): number {
   return (deadline.getTime() - now.getTime()) / MS_PER_HOUR;
 }
 
-/** Calculates the state and Priority Score of one task at the moment `now`. */
-export function evaluatePriority(task: PriorityInput, now: Date, time: WorkTime): PriorityResult {
+/** Calculates the state and Priority Score of one task on its own at the moment `now`. */
+export function evaluatePriority(task: Omit<PriorityInput, "id">, now: Date, time: WorkTime): PriorityResult {
   const remaining = hoursUntil(task.deadline, now);
 
   if (remaining <= 0) {
@@ -98,34 +120,39 @@ export function evaluatePriority(task: PriorityInput, now: Date, time: WorkTime)
   return { state, remainingHours: remaining, availableHours: available, loadRatio, score };
 }
 
+/**
+ * The order in which tasks get working time (Earliest Deadline First):
+ * 1. Urgent tasks first.
+ * 2. Then the earlier deadline (so overdue tasks, oldest first, come before the others).
+ * 3. At the same moment the more important category, then the higher Priority
+ *    Score. The available time is then the same, so the score depends only on
+ *    the remaining work.
+ */
+export function compareForPlan(a: PriorityInput, b: PriorityInput): number {
+  if (!!a.urgent !== !!b.urgent) return a.urgent ? -1 : 1;
+  return (
+    a.deadline.getTime() - b.deadline.getTime() || b.weight - a.weight || b.workLeft - a.workLeft || a.id - b.id
+  );
+}
+
 export type Ranked<T> = T & { priority: PriorityResult };
 
 /**
- * Sorts tasks into the order shown on the dashboard:
- * 1. Urgent tasks first.
- * 2. Then overdue tasks, oldest deadline first.
- * 3. Then all other tasks by Priority Score, highest first
- *    (ties broken by the earlier deadline).
- * Inside the urgent group the same rules 2 and 3 apply.
+ * Evaluates the tasks and sorts them into the order shown in the app (see
+ * compareForPlan). `late` holds the ids of the tasks whose work does not fit
+ * before their deadlines in the plan of all tasks together: they are Critical.
  */
 export function rankTasks<T extends PriorityInput>(
   tasks: readonly T[],
   now: Date,
   time: WorkTime,
+  late: ReadonlySet<number> = new Set(),
 ): Ranked<T>[] {
-  const evaluated = tasks.map((task) => ({ ...task, priority: evaluatePriority(task, now, time) }));
-
-  return evaluated.sort((a, b) => {
-    if (!!a.urgent !== !!b.urgent) return a.urgent ? -1 : 1;
-
-    const aOverdue = a.priority.state === "overdue";
-    const bOverdue = b.priority.state === "overdue";
-    if (aOverdue !== bOverdue) return aOverdue ? -1 : 1;
-
-    if (!aOverdue) {
-      const byScore = (b.priority.score ?? 0) - (a.priority.score ?? 0);
-      if (byScore !== 0) return byScore;
-    }
-    return a.deadline.getTime() - b.deadline.getTime();
-  });
+  return tasks
+    .map((task) => {
+      const priority = evaluatePriority(task, now, time);
+      if (late.has(task.id) && priority.state !== "overdue") priority.state = "critical";
+      return { ...task, priority };
+    })
+    .sort(compareForPlan);
 }
