@@ -15,8 +15,9 @@ interface Props {
   onChange: Dispatch<SetStateAction<CustomReminder[]>>;
 }
 
-/** "1 hour before", "On the due day", "1 day before", "1 week before" ... */
+/** "1 min before", "1 hour before", "On the due day", "1 day before", "1 week before" ... */
 export function reminderLabel(reminder: CustomReminder, t: I18n["t"]): string {
+  if ("minutesBefore" in reminder) return t("reminder.minutes", { count: reminder.minutesBefore });
   if ("hoursBefore" in reminder) return t("reminder.hours", { count: reminder.hoursBefore });
   if (reminder.daysBefore === 0) return t("reminder.sameDay");
   if (reminder.daysBefore === 7) return t("reminder.week");

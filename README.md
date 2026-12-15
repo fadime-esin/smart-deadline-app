@@ -11,7 +11,7 @@
 ![React Native](https://img.shields.io/badge/React%20Native-0.88-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6?logo=typescript&logoColor=white)
 ![SQLite](https://img.shields.io/badge/SQLite-local-003B57?logo=sqlite&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-86%20passing-2EA44F)
+![Tests](https://img.shields.io/badge/tests-92%20passing-2EA44F)
 ![Languages](https://img.shields.io/badge/languages-English%20%7C%20T%C3%BCrk%C3%A7e-blue)
 
 [Features](#features) · [How it works](#how-it-works) · [Tech stack](#tech-stack) · [Getting started](#getting-started) · [Project structure](#project-structure)
@@ -44,7 +44,7 @@ personal data ever leaves the device.
 | **Focus timer** | Start a study session from any task; the time is logged automatically when you finish, and a notification tells you when today's goal is reached. |
 | **Study streak** | Counts the days in a row you have studied and marks this week's study days. |
 | **Daily plan** | Splits each day's working hours across tasks using the Earliest Deadline First rule. |
-| **Overload warnings** | Detects when the workload cannot be finished in time and suggests which less important work to reduce. |
+| **Overload warnings** | Asks before saving a task that does not fit into your working hours, detects when the workload cannot be finished in time, and suggests which less important work to reduce. |
 | **Urgent tasks** | One tap adds a task that is planned before everything else; the rest of the plan adapts around it. |
 | **Smart reminders** | Notifies you when a task becomes *At Risk* and when it becomes *Critical*, plus any reminders you choose for a task (for example one day before at 20:00), even when the app is closed. |
 | **Progress tracking** | Log the time you spend on a task; remaining work, urgency and the plan update instantly. |
@@ -139,7 +139,7 @@ link and a QR code for the `.apk` file.
 
 ### Run the tests
 
-Double-click **`run-tests.bat`** to run the 86 automated unit tests of the priority engine, the planner,
+Double-click **`run-tests.bat`** to run the 92 automated unit tests of the priority engine, the planner,
 the reminder timing, the calendar logic, the focus timer, the study streak, the formatting and the
 translations.
 

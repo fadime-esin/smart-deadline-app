@@ -13,12 +13,8 @@ import type { IconName } from "@/theme/icons";
 type TabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>["tabBar"]>>[0];
 
 const ITEMS: Record<string, { icon: IconName; active: IconName; label: TranslationKey }> = {
-  index: {
-    icon: "radio-button-on-outline",
-    active: "radio-button-on",
-    label: "tab.focus",
-  },
-  tasks: { icon: "list-outline", active: "list", label: "tab.tasks" },
+  index: { icon: "home-outline", active: "home", label: "tab.focus" },
+  tasks: { icon: "checkbox-outline", active: "checkbox", label: "tab.tasks" },
   week: {
     icon: "calendar-clear-outline",
     active: "calendar-clear",

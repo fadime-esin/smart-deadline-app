@@ -1,4 +1,4 @@
-import { overloadAdvice, planWork } from "../planner";
+import { addedShortfalls, overloadAdvice, planWork } from "../planner";
 import { workTime } from "../capacity";
 import { ALL_HOURS, at, FOUR_A_DAY, fresh, MONDAY_8AM } from "../__fixtures__/time";
 
@@ -101,6 +101,34 @@ describe("planWork with urgent tasks", () => {
     expect(advice[0].taskId).toBe(1);
     expect(advice[0].behindUrgent).toBe(true);
     expect(advice[0].reduceFirst).toEqual([]);
+  });
+});
+
+describe("addedShortfalls", () => {
+  const added = (...args: Parameters<typeof addedShortfalls>) =>
+    addedShortfalls(...args).map((s) => [s.taskId, Number(s.hoursShort.toFixed(2))]);
+
+  it("accepts a task longer than one day's hours when the days before its deadline have room", () => {
+    // 6 h of work with 4 h a day, due in two days: 4 h today + 2 h tomorrow.
+    expect(added([], { id: 1, deadline: at(4, 8), workLeft: 6, weight: 1 }, MONDAY_8AM, FOUR)).toEqual([]);
+  });
+
+  it("reports how many hours the new task itself is missing", () => {
+    expect(added([], { id: 1, deadline: at(3, 0), workLeft: 6, weight: 1 }, MONDAY_8AM, FOUR)).toEqual([[1, 2]]);
+  });
+
+  it("reports the other tasks the new one would make late", () => {
+    const exam = { id: 1, deadline: at(4, 0), workLeft: 8, weight: 1.5 };
+    // Fits alone, but takes 3 of the 8 hours the exam needs.
+    expect(added([exam], { id: 2, deadline: at(3, 0), workLeft: 3, weight: 1 }, MONDAY_8AM, FOUR)).toEqual([[1, 3]]);
+  });
+
+  it("says nothing when an edit does not make a late task any worse", () => {
+    const late = { id: 1, deadline: at(3, 0), workLeft: 6, weight: 1 };
+    expect(added([late], late, MONDAY_8AM, FOUR)).toEqual([]);
+    expect(added([late], { ...late, workLeft: 5 }, MONDAY_8AM, FOUR)).toEqual([]);
+    // Worse than before: all 3 missing hours are reported, not only the extra one.
+    expect(added([late], { ...late, workLeft: 7 }, MONDAY_8AM, FOUR)).toEqual([[1, 3]]);
   });
 });
 

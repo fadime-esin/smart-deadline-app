@@ -121,6 +121,26 @@ export function planWork(tasks: readonly PlanTask[], now: Date, time: WorkTime):
   return { days, shortfalls };
 }
 
+/**
+ * What saving a task would break: the tasks that would no longer fit before
+ * their deadlines, or would miss them by more than now. Each comes with all
+ * its missing hours, not only the extra ones. `candidate` is the task about to be saved; if `tasks` already holds
+ * a task with its id, that one is replaced (editing). Empty if nothing gets
+ * worse, so editing the title of an already late task gives no new warning.
+ */
+export function addedShortfalls(
+  tasks: readonly PlanTask[],
+  candidate: PlanTask,
+  now: Date,
+  time: WorkTime,
+): Shortfall[] {
+  const before = new Map(planWork(tasks, now, time).shortfalls.map((s) => [s.taskId, s.hoursShort]));
+  const others = tasks.filter((task) => task.id !== candidate.id);
+  return planWork([...others, candidate], now, time).shortfalls.filter(
+    (s) => s.hoursShort - (before.get(s.taskId) ?? 0) >= MIN_HOURS,
+  );
+}
+
 export interface OverloadAdvice extends Shortfall {
   /**
    * Less important tasks due no later than the late task, least important

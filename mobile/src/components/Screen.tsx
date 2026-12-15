@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentRef, ReactNode, Ref } from "react";
 import { ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -6,6 +6,9 @@ import { useColors } from "@/theme/colors";
 
 /** Space kept free at the bottom of tab screens for the floating dock. */
 export const DOCK_SPACE = 112;
+
+/** A mounted ScrollView (what a ref to it holds). */
+export type ScrollHandle = ComponentRef<typeof ScrollView>;
 
 interface Props {
   children: ReactNode;
@@ -16,10 +19,12 @@ interface Props {
   /** Adds the status bar height at the top (screens without a header). */
   safeTop?: boolean;
   contentStyle?: StyleProp<ViewStyle>;
+  /** Gives access to the ScrollView (e.g. to scroll back to the top). */
+  scrollRef?: Ref<ScrollHandle>;
 }
 
 /** The background and padding of every screen. */
-export function Screen({ children, scroll, dock, safeTop, contentStyle }: Props) {
+export function Screen({ children, scroll, dock, safeTop, contentStyle, scrollRef }: Props) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const padding = [
@@ -31,7 +36,7 @@ export function Screen({ children, scroll, dock, safeTop, contentStyle }: Props)
   return (
     <View style={[styles.page, { backgroundColor: colors.background }]}>
       {scroll ? (
-        <ScrollView contentContainerStyle={padding} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        <ScrollView ref={scrollRef} contentContainerStyle={padding} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           {children}
         </ScrollView>
       ) : (

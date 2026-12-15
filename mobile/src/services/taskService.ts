@@ -27,6 +27,7 @@ import {
 import { applyLanguageSetting } from "@/i18n";
 import { startOfDay, workTime, type WorkTime } from "@/logic/capacity";
 import { elapsedMs, loggableHours } from "@/logic/focus";
+import { addedShortfalls, type PlanTask } from "@/logic/planner";
 import { remainingWork } from "@/logic/priority";
 import { cancelReminders, scheduleReminders } from "@/services/notifications";
 
@@ -86,6 +87,57 @@ export async function refreshAllReminders(db: SQLiteDatabase, settings?: Setting
   for (const task of await listActiveTasks(db)) {
     await reschedule(db, task, time, current.safetyMargin);
   }
+}
+
+/** Why the working hours would not be enough if a task were saved (see checkWorkload). */
+export interface WorkloadWarning {
+  /** Hours of the task itself that do not fit before its deadline (0 = it fits). */
+  hoursShort: number;
+  /** Titles of other tasks that would become late (or later) because of it. */
+  alsoLate: string[];
+}
+
+/** Stands for the id of a task that is not saved yet; larger than any real id. */
+const NEW_TASK_ID = Number.MAX_SAFE_INTEGER;
+
+/**
+ * Checks, before a task is saved, whether the work still fits into the
+ * user's working hours. Returns null if it does. The result is only a
+ * warning: the deadline is real even when the time is short, so the user may
+ * still save the task.
+ */
+export async function checkWorkload(
+  db: SQLiteDatabase,
+  input: TaskInput,
+  weight: number,
+  existing?: Task,
+): Promise<WorkloadWarning | null> {
+  const now = new Date();
+  const settings = await getSettings(db);
+  const [time, active] = await Promise.all([loadWorkTime(db, settings, now), listActiveTasks(db)]);
+  const margin = settings.safetyMargin;
+  const tasks: PlanTask[] = active.map((task) => ({
+    id: task.id,
+    deadline: task.deadline,
+    workLeft: remainingWork(task.estimatedHours, task.loggedHours, margin),
+    weight: task.weight,
+    urgent: task.urgent,
+  }));
+  const id = existing?.id ?? NEW_TASK_ID;
+  const candidate: PlanTask = {
+    id,
+    deadline: input.deadline,
+    workLeft: remainingWork(input.estimatedHours, existing?.loggedHours ?? 0, margin),
+    weight,
+    urgent: input.urgent,
+  };
+  const added = addedShortfalls(tasks, candidate, now, time);
+  if (added.length === 0) return null;
+  const titles = new Map(active.map((task) => [task.id, task.title]));
+  return {
+    hoursShort: added.find((s) => s.taskId === id)?.hoursShort ?? 0,
+    alsoLate: added.filter((s) => s.taskId !== id).map((s) => titles.get(s.taskId) ?? ""),
+  };
 }
 
 /** Creates a task (when `existing` is undefined) or updates it. Returns its id. */

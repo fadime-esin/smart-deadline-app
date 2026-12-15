@@ -45,6 +45,13 @@ describe("plannedReminders", () => {
     expect(planned).toEqual([{ kind: "custom", at: at(2, 19) }]);
   });
 
+  it("sends the 1-minute reminder exactly one minute before the deadline", () => {
+    const custom = [{ minutesBefore: 1 }];
+    expect(plannedReminders(at(2, 20), 0, MONDAY_8AM, ALL, custom)).toEqual([{ kind: "custom", at: at(2, 19, 59) }]);
+    // Less than a minute left: it is too late for this reminder.
+    expect(plannedReminders(at(2, 20), 0, at(2, 19, 59), ALL, custom)).toEqual([]);
+  });
+
   it("skips own reminders in the past or after the deadline", () => {
     // 1 week before is in the past; the same day at 21:00 is after a 20:00 deadline.
     const custom = [{ daysBefore: 7, minute: 9 * 60 }, { daysBefore: 0, minute: 21 * 60 }];
@@ -62,6 +69,11 @@ describe("customReminderAt", () => {
     expect(customReminderAt(at(9, 10), { daysBefore: 0, minute: 9 * 60 }).getTime()).toBe(at(9, 9).getTime());
   });
 
+  it("counts minutes back from the deadline, also across midnight", () => {
+    expect(customReminderAt(at(9, 10), { minutesBefore: 1 }).getTime()).toBe(at(9, 9, 59).getTime());
+    expect(customReminderAt(at(9, 0), { minutesBefore: 1 }).getTime()).toBe(at(8, 23, 59).getTime());
+  });
+
   it("counts hours back from the deadline", () => {
     expect(customReminderAt(at(9, 10), { hoursBefore: 1 }).getTime()).toBe(at(9, 9).getTime());
   });
@@ -69,12 +81,12 @@ describe("customReminderAt", () => {
 
 describe("parseCustomReminders", () => {
   it("reads what was stored", () => {
-    const stored = [{ daysBefore: 1, minute: 1200 }, { hoursBefore: 1 }];
+    const stored = [{ daysBefore: 1, minute: 1200 }, { hoursBefore: 1 }, { minutesBefore: 1 }];
     expect(parseCustomReminders(JSON.stringify(stored))).toEqual(stored);
   });
 
   it("drops invalid entries and duplicates", () => {
-    const stored = [{ daysBefore: 1, minute: 1200 }, { daysBefore: 1, minute: 600 }, { minute: 5 }, { daysBefore: -1, minute: 0 }, "x"];
+    const stored = [{ daysBefore: 1, minute: 1200 }, { daysBefore: 1, minute: 600 }, { minute: 5 }, { daysBefore: -1, minute: 0 }, { minutesBefore: 0 }, "x"];
     expect(parseCustomReminders(JSON.stringify(stored))).toEqual([{ daysBefore: 1, minute: 1200 }]);
   });
 

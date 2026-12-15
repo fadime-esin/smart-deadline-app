@@ -16,18 +16,25 @@
 import { momentWithHoursLeft, MS_PER_HOUR, type WorkTime } from "./capacity";
 import { AT_RISK_RATIO } from "./priority";
 
+const MS_PER_MINUTE = 60 * 1000;
+
 export type ReminderKind = "atRisk" | "critical" | "custom";
 
 /**
  * A reminder the user chose for a task:
  *   { daysBefore, minute } - that many days before the deadline day, at a clock
  *                            time (minutes after midnight; 0 days = the deadline day);
- *   { hoursBefore }        - that many clock hours before the deadline.
+ *   { hoursBefore }        - that many clock hours before the deadline;
+ *   { minutesBefore }      - that many minutes before the deadline.
  */
-export type CustomReminder = { daysBefore: number; minute: number } | { hoursBefore: number };
+export type CustomReminder =
+  | { daysBefore: number; minute: number }
+  | { hoursBefore: number }
+  | { minutesBefore: number };
 
 /** The choices offered in the task form, in the order shown. */
 export const REMINDER_CHOICES: readonly CustomReminder[] = [
+  { minutesBefore: 1 },
   { hoursBefore: 1 },
   { daysBefore: 0, minute: 9 * 60 },
   { daysBefore: 1, minute: 20 * 60 },
@@ -40,12 +47,14 @@ export const MAX_CUSTOM_REMINDERS = REMINDER_CHOICES.length;
 
 /** True if two reminders are the same choice (ignoring the clock time). */
 export function sameChoice(a: CustomReminder, b: CustomReminder): boolean {
+  if ("minutesBefore" in a) return "minutesBefore" in b && a.minutesBefore === b.minutesBefore;
   if ("hoursBefore" in a) return "hoursBefore" in b && a.hoursBefore === b.hoursBefore;
   return "daysBefore" in b && a.daysBefore === b.daysBefore;
 }
 
 /** The moment a custom reminder is due for a given deadline. */
 export function customReminderAt(deadline: Date, reminder: CustomReminder): Date {
+  if ("minutesBefore" in reminder) return new Date(deadline.getTime() - reminder.minutesBefore * MS_PER_MINUTE);
   if ("hoursBefore" in reminder) return new Date(deadline.getTime() - reminder.hoursBefore * MS_PER_HOUR);
   const day = new Date(deadline.getFullYear(), deadline.getMonth(), deadline.getDate() - reminder.daysBefore);
   day.setHours(Math.floor(reminder.minute / 60), reminder.minute % 60, 0, 0);
@@ -65,9 +74,11 @@ export function parseCustomReminders(value: string | null): CustomReminder[] {
   const valid: CustomReminder[] = [];
   for (const item of parsed) {
     if (typeof item !== "object" || item === null) continue;
-    const { daysBefore, minute, hoursBefore } = item as Record<string, unknown>;
+    const { daysBefore, minute, hoursBefore, minutesBefore } = item as Record<string, unknown>;
     let reminder: CustomReminder | null = null;
-    if (typeof hoursBefore === "number" && hoursBefore > 0 && hoursBefore <= 24 * 7) {
+    if (Number.isInteger(minutesBefore) && (minutesBefore as number) > 0 && (minutesBefore as number) < 60) {
+      reminder = { minutesBefore: minutesBefore as number };
+    } else if (typeof hoursBefore === "number" && hoursBefore > 0 && hoursBefore <= 24 * 7) {
       reminder = { hoursBefore };
     } else if (
       Number.isInteger(daysBefore) &&

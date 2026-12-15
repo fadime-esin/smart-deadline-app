@@ -7,7 +7,7 @@ import { TaskForm } from "@/components/TaskForm";
 import { getTask, listCategories, type Category, type Task } from "@/db/tasks";
 import { useI18n } from "@/i18n";
 import { hapticSuccess } from "@/services/haptics";
-import { saveTask } from "@/services/taskService";
+import { checkWorkload, saveTask } from "@/services/taskService";
 
 /** Sheet for changing a task's title, category, deadline, hours, urgency or note. */
 export default function EditTaskSheet() {
@@ -40,6 +40,7 @@ export default function EditTaskSheet() {
           urgent: task.urgent,
         }}
         submitLabel={t("common.save")}
+        onCheck={(input, weight) => checkWorkload(db, input, weight, task)}
         onSubmit={async (input) => {
           await saveTask(db, input, task);
           hapticSuccess();

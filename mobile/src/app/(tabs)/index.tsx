@@ -76,6 +76,10 @@ export default function FocusScreen() {
   } else if (focus) {
     pose = "read";
     say = t("tik.focus");
+  } else if (!hero && overdue.length > 0) {
+    // Overdue tasks are not in the plan, but the day is not "all done" while there are any.
+    pose = "worried";
+    say = t("tik.overdue");
   } else if (!hero) {
     pose = data.time.workedToday > 0 ? "cheer" : "sleep";
     say = t(data.time.workedToday > 0 ? "tik.doneToday" : "tik.free");
@@ -149,7 +153,11 @@ export default function FocusScreen() {
           tone="danger"
           icon="warning"
           label={t("focus.overdue", { count: overdue.length })}
-          onPress={() => router.push("/tasks")}
+          onPress={() =>
+            // Overdue tasks are the first section there. The time makes every tap a new request.
+            router.navigate({ pathname: "/tasks", params: { overdue: String(Date.now()) } })
+          }
+          accessibilityLabel={t("focus.overdue.a11y", { count: overdue.length })}
           style={styles.alignStart}
         />
       )}

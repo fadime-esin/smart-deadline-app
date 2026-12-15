@@ -1,7 +1,7 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { DateTimePickerAndroid } from "@react-native-community/datetimepicker";
 import { useState } from "react";
-import { Platform, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { Alert, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 
 import { Button } from "@/components/Button";
 import { CategoryTile } from "@/components/CategoryTile";
@@ -13,6 +13,7 @@ import { useI18n } from "@/i18n";
 import { parseHours } from "@/logic/format";
 import type { CustomReminder } from "@/logic/reminders";
 import { hapticSelection } from "@/services/haptics";
+import type { WorkloadWarning } from "@/services/taskService";
 import { fonts, radius, useColors } from "@/theme/colors";
 import { CATEGORY_ORDER, URGENT_ICON } from "@/theme/icons";
 
@@ -25,6 +26,8 @@ interface Props {
   /** A new task that starts as urgent (long press on "+"). */
   initialUrgent?: boolean;
   submitLabel: string;
+  /** Checks whether the working hours are enough; null if they are. */
+  onCheck: (input: TaskInput, weight: number) => Promise<WorkloadWarning | null>;
   onSubmit: (input: TaskInput) => Promise<void>;
 }
 
@@ -48,6 +51,9 @@ const HOURS_STEP = 0.5;
 /** Estimated hours a new task starts with (the user can change them). */
 const DEFAULT_HOURS = 1;
 
+/** At most this many other late tasks are named in the overload question. */
+const LATE_SHOWN = 3;
+
 /** Shows a number of hours for the input: "2", "1.5" (Turkish: "1,5"). */
 function hoursText(value: number, decimal: string): string {
   return String(Number(value.toFixed(2))).replace(".", decimal);
@@ -56,10 +62,11 @@ function hoursText(value: number, decimal: string): string {
 /**
  * The short form used to create and edit tasks, inside a sheet: a title,
  * four category tiles, the deadline as two chips (date and time), the hours
- * with a stepper, the urgent switch and an optional note.
+ * with a stepper, the urgent switch and an optional note. If the working hours
+ * are not enough for the task, the form asks before saving it.
  * Problems are always written out with a "✗" symbol, never shown by colour alone.
  */
-export function TaskForm({ heading, categories, initial, initialDeadline, initialUrgent, submitLabel, onSubmit }: Props) {
+export function TaskForm({ heading, categories, initial, initialDeadline, initialUrgent, submitLabel, onCheck, onSubmit }: Props) {
   const colors = useColors();
   const { t, f, language, category: categoryLabel } = useI18n();
   const decimal = language === "tr" ? "," : ".";
@@ -114,17 +121,55 @@ export function TaskForm({ heading, categories, initial, initialDeadline, initia
     setErrors(found);
     if (found.title || found.category || found.deadline || estimated === null || categoryId === null) return;
 
+    const input: TaskInput = {
+      title: title.trim(),
+      description: description.trim() || null,
+      categoryId,
+      deadline,
+      estimatedHours: estimated,
+      urgent,
+      reminders,
+    };
+    setSaving(true);
+    const weight = categories.find((c) => c.id === categoryId)?.weight ?? 1;
+    const warning = await onCheck(input, weight).catch((error) => {
+      // The check is only a help: if it fails, the task can still be saved.
+      console.warn("Could not check the workload", error);
+      return null;
+    });
+    if (warning) {
+      setSaving(false);
+      confirmOverload(warning, input);
+    } else {
+      await save(input);
+    }
+  }
+
+  /** The work does not fit: says by how much, and lets the user change the date or save anyway. */
+  function confirmOverload({ hoursShort, alsoLate }: WorkloadWarning, input: TaskInput) {
+    const names = alsoLate.slice(0, LATE_SHOWN).map((name) => `• ${name}`);
+    if (alsoLate.length > LATE_SHOWN) names.push(t("form.overload.more", { count: alsoLate.length - LATE_SHOWN }));
+    const message = [
+      hoursShort > 0 && t("form.overload.own", { hours: f.hours(hoursShort) }),
+      names.length > 0 && [t("form.overload.others"), ...names].join("\n"),
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+    Alert.alert(
+      t("form.overload.title"),
+      message,
+      [
+        { text: t("form.overload.changeDate"), style: "cancel", onPress: () => pick("date") },
+        { text: t(initial ? "form.overload.saveAnyway" : "form.overload.addAnyway"), onPress: () => void save(input) },
+      ],
+      { cancelable: true },
+    );
+  }
+
+  async function save(input: TaskInput) {
     setSaving(true);
     try {
-      await onSubmit({
-        title: title.trim(),
-        description: description.trim() || null,
-        categoryId,
-        deadline,
-        estimatedHours: estimated,
-        urgent,
-        reminders,
-      });
+      await onSubmit(input);
     } catch (error) {
       console.warn(error);
       setErrors({ save: t("form.error.save") });

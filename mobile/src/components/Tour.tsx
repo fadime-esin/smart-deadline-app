@@ -12,8 +12,16 @@ import {
   type ComponentRef,
   type ReactNode,
 } from "react";
-import { BackHandler, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from "react-native";
-import Animated from "react-native-reanimated";
+import {
+  BackHandler,
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
 
 import { Button } from "@/components/Button";
 import { UrgencyMark } from "@/components/UrgencyMark";
@@ -21,7 +29,6 @@ import { getTourDone, setTourDone } from "@/db/settings";
 import { useI18n, type TranslationKey } from "@/i18n";
 import { hapticSelection } from "@/services/haptics";
 import { fonts, radius, useColors } from "@/theme/colors";
-import { fadeIn } from "@/theme/motion";
 
 /**
  * First-run tour: Tik walks the user through the real screens. Each step
@@ -171,25 +178,35 @@ function TourOverlay({
   const { width, height } = useWindowDimensions();
   const current = STEPS[step];
   const last = step === STEPS.length - 1;
-  const [rect, setRect] = useState<Rect | null>(null);
+  // Where the target of a step is. The step is kept with it, so a position that
+  // belongs to the previous step is never used: the card then appears in its
+  // final place at once, and its buttons are where the user sees them.
+  const [found, setFound] = useState<{ step: number; rect: Rect } | null>(null);
+  const rect = found && found.step === step ? found.rect : null;
 
   // Opens the step's tab, then finds where its target is on the screen.
   useEffect(() => {
     router.navigate(current.route);
-    setRect(null);
     if (!current.target) return;
     const started = Date.now();
     const timer = setInterval(() => {
       if (Date.now() - started > MEASURE_FOR_MS) clearInterval(timer);
       targets.get(current.target!)?.measureInWindow((x, y, w, h) => {
         if (w <= 0 || h <= 0) return;
-        setRect((old) =>
-          old && old.x === x && old.y === y && old.width === w && old.height === h ? old : { x, y, width: w, height: h },
+        setFound((old) =>
+          old &&
+          old.step === step &&
+          old.rect.x === x &&
+          old.rect.y === y &&
+          old.rect.width === w &&
+          old.rect.height === h
+            ? old
+            : { step, rect: { x, y, width: w, height: h } },
         );
       });
     }, MEASURE_EVERY_MS);
     return () => clearInterval(timer);
-  }, [current, targets]);
+  }, [current, step, targets]);
 
   // The back button skips the tour instead of leaving the app underneath it.
   useEffect(() => {
@@ -232,13 +249,18 @@ function TourOverlay({
           />
         </>
       ) : (
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: dim }]} />
+        // On the goodbye card, a tap next to the card ends the tour as well.
+        <Pressable
+          style={[StyleSheet.absoluteFill, { backgroundColor: dim }]}
+          onPress={last ? onNext : undefined}
+          accessible={false}
+        />
       )}
 
-      <View style={[styles.cardSlot, cardPlace]} pointerEvents="box-none">
-        <Animated.View
-          key={step}
-          entering={fadeIn}
+      {/* No entering animation here: Android holds back position changes while one
+          runs, which can leave the buttons out of reach of the user's taps. */}
+      <View key={step} style={[styles.cardSlot, cardPlace]} pointerEvents="box-none">
+        <View
           style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.shadow }]}
           accessible={false}
         >
@@ -274,7 +296,7 @@ function TourOverlay({
               }}
             />
           </View>
-        </Animated.View>
+        </View>
       </View>
     </View>
   );

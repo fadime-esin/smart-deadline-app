@@ -7,7 +7,7 @@ import { TaskForm } from "@/components/TaskForm";
 import { listCategories, type Category } from "@/db/tasks";
 import { useI18n } from "@/i18n";
 import { hapticSuccess } from "@/services/haptics";
-import { saveTask } from "@/services/taskService";
+import { checkWorkload, saveTask } from "@/services/taskService";
 
 /**
  * Reads an optional "YYYY-MM-DD" date (e.g. a day chosen in the week view)
@@ -40,6 +40,7 @@ export default function NewTaskSheet() {
         initialDeadline={deadlineFromParam(date)}
         initialUrgent={urgent === "1"}
         submitLabel={t("form.add")}
+        onCheck={(input, weight) => checkWorkload(db, input, weight)}
         onSubmit={async (input) => {
           await saveTask(db, input);
           hapticSuccess();
