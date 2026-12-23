@@ -13,7 +13,7 @@ import { Tik } from "@/components/Tik";
 import { Title } from "@/components/Title";
 import { getSettings } from "@/db/settings";
 import { listCompletedTasks, type Task } from "@/db/tasks";
-import { useTaskData, type RankedTask } from "@/hooks/useTaskData";
+import { useTaskData, type RankedTask, type TaskData } from "@/hooks/useTaskData";
 import { useI18n } from "@/i18n";
 import { estimateUsedUp, plannedWork } from "@/logic/priority";
 import { hapticSelection } from "@/services/haptics";
@@ -120,7 +120,7 @@ export default function TasksScreen() {
               {`${t("tasks.overdue")} · ${overdue.length}`}
             </Title>
           </View>
-          <ActiveTasks tasks={overdue} now={data.now} />
+          <ActiveTasks tasks={overdue} now={data.now} statusOf={data.statusOf} />
         </View>
       )}
 
@@ -128,7 +128,7 @@ export default function TasksScreen() {
         <View style={styles.list}>
           {/* Without overdue tasks there is only one list, which needs no name. */}
           {overdue.length > 0 && <Title size={26} underline={false}>{t("tasks.upcoming")}</Title>}
-          <ActiveTasks tasks={upcoming} now={data.now} />
+          <ActiveTasks tasks={upcoming} now={data.now} statusOf={data.statusOf} />
         </View>
       )}
 
@@ -170,7 +170,15 @@ export default function TasksScreen() {
   );
 }
 
-function ActiveTasks({ tasks, now }: { tasks: RankedTask[]; now: Date }) {
+function ActiveTasks({
+  tasks,
+  now,
+  statusOf,
+}: {
+  tasks: RankedTask[];
+  now: Date;
+  statusOf: TaskData["statusOf"];
+}) {
   return tasks.map((task) => (
     <Animated.View key={task.id} entering={fadeIn}>
       <TaskRow
@@ -182,6 +190,7 @@ function ActiveTasks({ tasks, now }: { tasks: RankedTask[]; now: Date }) {
         now={now}
         urgent={task.urgent}
         priority={task.priority}
+        explain={() => statusOf(task)}
         workLeft={task.workLeft}
         workTotal={task.workTotal}
         onPress={() => openTask(task.id)}

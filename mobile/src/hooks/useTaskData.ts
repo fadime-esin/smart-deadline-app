@@ -28,6 +28,7 @@ import {
 } from "@/logic/planner";
 import { plannedWork, rankTasks, remainingWork, type Ranked } from "@/logic/priority";
 import type { FocusSession } from "@/logic/focus";
+import { taskStatus, type TaskStatus } from "@/logic/status";
 import { studyDays, studyStreak, weekActivity } from "@/logic/streak";
 import { onDataChanged } from "@/services/dataEvents";
 import { loadWorkTime } from "@/services/taskService";
@@ -57,6 +58,8 @@ export interface TaskData {
   /** Which working hours would solve the overload (null if there is none). */
   hoursAdvice: HoursAdvice | null;
   titles: ReadonlyMap<number, string>;
+  /** Whether a task will be finished in time, next to all the others (see logic/status.ts). */
+  statusOf: (task: TaskWithWork) => TaskStatus;
   /** The running or paused focus session, if any. */
   focus: FocusSession | null;
   /** Days in a row with logged work (see logic/streak.ts). */
@@ -143,6 +146,7 @@ export function useTaskData(): TaskData {
       reduce: reduceFirst(advice, tasks),
       hoursAdvice: hoursAdvice(tasks, now, time),
       titles: new Map(tasks.map((task) => [task.id, task.title])),
+      statusOf: (task: TaskWithWork) => taskStatus(task, tasks, now, time),
       focus,
       streak: studyStreak(days, now, (day) => dailyHours(day, time) === 0),
       week: weekActivity(days, now),

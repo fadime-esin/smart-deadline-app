@@ -18,6 +18,7 @@ import { useTaskData, type RankedTask } from "@/hooks/useTaskData";
 import { useI18n, type TranslationKey } from "@/i18n";
 import { elapsedMs, formatClock, isRunning } from "@/logic/focus";
 import { estimateUsedUp } from "@/logic/priority";
+import type { TaskStatus } from "@/logic/status";
 import { hapticLight } from "@/services/haptics";
 import { fonts, radius, useColors } from "@/theme/colors";
 import { fadeIn } from "@/theme/motion";
@@ -184,6 +185,7 @@ export default function FocusScreen() {
             plannedToday={plannedFor(hero.id)}
             running={focus?.taskId === hero.id ? focus : null}
             compact={compact}
+            explain={() => data.statusOf(hero)}
           />
         ) : data.loaded && ranked.length === 0 ? (
           <Animated.View
@@ -265,11 +267,13 @@ function HeroCard({
   plannedToday,
   running,
   compact,
+  explain,
 }: {
   task: RankedTask;
   plannedToday: number;
   running: ReturnType<typeof useTaskData>["focus"];
   compact: boolean;
+  explain: () => TaskStatus;
 }) {
   const colors = useColors();
   const { t, f, category } = useI18n();
@@ -310,7 +314,7 @@ function HeroCard({
             {task.course}
           </Text>
         )}
-        <UrgencyMark state={task.priority.state} urgent={task.urgent} size={compact ? 26 : 34} labeled />
+        <UrgencyMark state={task.priority.state} urgent={task.urgent} size={compact ? 26 : 34} labeled explain={explain} />
       </Pressable>
 
       <View style={styles.heroMiddle}>

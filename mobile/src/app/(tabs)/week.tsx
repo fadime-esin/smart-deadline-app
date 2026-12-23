@@ -350,7 +350,7 @@ export default function WeekScreen() {
                       {categoryLabel(task.categoryName)}
                     </Text>
                   </View>
-                  <UrgencyMark state={task.priority.state} urgent={task.urgent} size={28} />
+                  <UrgencyMark state={task.priority.state} urgent={task.urgent} size={28} explain={() => data.statusOf(task)} />
                   <View style={[styles.blockHours, { backgroundColor: colors.surface }]}>
                     <Text style={[styles.blockHoursText, { color: icon }]}>{f.hoursShort(block.hours)}</Text>
                   </View>

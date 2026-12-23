@@ -12,6 +12,7 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 
 import { DATABASE_NAME, migrateDbIfNeeded } from "@/db/database";
+import { StatusBubbleProvider } from "@/components/StatusBubble";
 import { TourProvider } from "@/components/Tour";
 import { getBackgroundSetupDone, getSettings, getTourDone } from "@/db/settings";
 import { applyLanguageSetting, useI18n } from "@/i18n";
@@ -64,7 +65,9 @@ export default function RootLayout() {
       <ThemedStatusBar />
       <TourProvider>
         <Reminders />
-        <Screens />
+        <StatusBubbleProvider>
+          <Screens />
+        </StatusBubbleProvider>
       </TourProvider>
     </SQLiteProvider>
   );

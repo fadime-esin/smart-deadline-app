@@ -85,8 +85,8 @@ export default function TaskDetailSheet() {
   const total = plannedWork(current.estimatedHours, margin);
   const left = remainingWork(current.estimatedHours, current.loggedHours, margin);
   const percent = current.status === "completed" ? 100 : Math.round(total > 0 ? (1 - left / total) * 100 : 0);
-  const priority = data.ranked.find((r) => r.id === current.id)?.priority;
-  const state = priority?.state ?? "normal";
+  const ranked = data.ranked.find((r) => r.id === current.id);
+  const state = ranked?.priority.state ?? "normal";
   const active = current.status === "active";
   const pose = !active ? "cheer" : state === "overdue" ? "worried" : "point";
   // "Today 18:00" already has the time; other days get it added ("Thu · 23:59").
@@ -217,7 +217,15 @@ export default function TaskDetailSheet() {
             </Text>
           )}
         </View>
-        {active && <UrgencyMark state={state} urgent={current.urgent} size={32} labeled />}
+        {active && (
+          <UrgencyMark
+            state={state}
+            urgent={current.urgent}
+            size={32}
+            labeled
+            explain={ranked && (() => data.statusOf(ranked))}
+          />
+        )}
       </View>
       <Title size={38} numberOfLines={3}>
         {current.title}

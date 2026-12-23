@@ -123,7 +123,8 @@ export default function FocusTimerScreen() {
   const reached = left <= 0;
   const clockText = reached ? `+${formatClock(elapsed - targetMs)}` : formatClock(left);
   const running = !!session && isRunning(session);
-  const state = data.ranked.find((r) => r.id === task.id)?.priority.state ?? "normal";
+  const ranked = data.ranked.find((r) => r.id === task.id);
+  const state = ranked?.priority.state ?? "normal";
 
   async function togglePause() {
     if (!session || !task) return;
@@ -202,7 +203,12 @@ export default function FocusTimerScreen() {
         <Title size={42} align="center" numberOfLines={2} sparks>
           {task.title}
         </Title>
-        <UrgencyMark state={state} urgent={task.urgent} size={36} />
+        <UrgencyMark
+          state={state}
+          urgent={task.urgent}
+          size={36}
+          explain={ranked && (() => data.statusOf(ranked))}
+        />
       </View>
 
       <View style={styles.center}>

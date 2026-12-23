@@ -31,6 +31,19 @@ export const tr: Record<keyof typeof en, string> = {
   "urgency.atRisk": "Riskli",
   "urgency.normal": "Yolunda",
 
+  // Durum işaretine dokununca açılan baloncuk: görev yetişecek mi?
+  "status.hint": "Görevin yetişip yetişmeyeceğini gösterir",
+  "status.late": "Yetişmiyor: {short} eksik",
+  "status.tight": "Yetişir, ama payın az",
+  "status.fits": "Rahat yetişir",
+  "status.unknown": "Yetişir mi, belli değil",
+  "status.overdue": "Teslim tarihi geçti",
+  "status.body": "{work} iş var, teslime kadar {room} çalışma vaktin var.",
+  "status.body.others": "{work} iş var. Önündeki görevler {others} alıyor, buna {room} kalıyor.",
+  "status.unknown.body": "Tahmini süre doldu. Bitmediyse ne kadar daha gerektiğini gir.",
+  "status.overdue.body": "Bitirdiysen tamamla, bitmediyse yeni bir tarih ver.",
+  "status.urgent": "Acil: her şeyden önce planlanır.",
+
   // Selamlama (Odak sekmesi)
   "greeting.night": "İyi geceler",
   "greeting.morning": "Günaydın",
@@ -307,7 +320,7 @@ export const tr: Record<keyof typeof en, string> = {
   "settings.tour.start": "Rehberi tekrar izle",
   "tour.hero": "Merhaba, ben Tik! Görev ekleyince şu an yapman gereken TEK iş hep burada durur. Başla, odak sayacını çalıştırır; ··· ile süre ekler, düzenler ya da bitirirsin.",
   "tour.add": "Görev eklemek için +'ya dokun. Basılı tutarsan her şeyden önce gelen acil bir görev açılır.",
-  "tour.marks": "Bütün görevlerin burada, ilk yapılacak en üstte. Yanındaki işaret, işin nasıl gittiğini söyler:",
+  "tour.marks": "Bütün görevlerin burada, ilk yapılacak en üstte. Yanındaki işaret, işin nasıl gittiğini söyler. Yetişip yetişmeyeceğini görmek için işarete dokun:",
   "tour.plan": "İşlerini günlere dağıtırım; böylece her şey teslimden önce biter. Planını görmek için bir güne dokun, kalemle o günün saatini değiştir.",
   "tour.settings": "Çalışma saatlerini ve hatırlatma saatini buradan ayarla, verilerini yedekle. Bu rehberi de buradan tekrar izleyebilirsin.",
   "tour.done": "Hepsi bu kadar! + ile ilk görevini ekle, hadi başlayalım.",

@@ -30,6 +30,19 @@ export const en = {
   "urgency.atRisk": "At risk",
   "urgency.normal": "On track",
 
+  // Bubble opened by a tap on an urgency mark: will the task be finished in time?
+  "status.hint": "Shows whether the task will be finished in time",
+  "status.late": "Won't fit: {short} missing",
+  "status.tight": "Fits, but with little to spare",
+  "status.fits": "Fits easily",
+  "status.unknown": "Hard to say",
+  "status.overdue": "The deadline has passed",
+  "status.body": "{work} of work, {room} of working time until the deadline.",
+  "status.body.others": "{work} of work. The tasks before it take {others}, which leaves {room} for this one.",
+  "status.unknown.body": "The estimated time is used up. If it is not finished, enter how much more it needs.",
+  "status.overdue.body": "Mark it as done, or give it a new date.",
+  "status.urgent": "Urgent: planned before everything else.",
+
   // Greeting (Focus tab)
   "greeting.night": "Good night",
   "greeting.morning": "Good morning",
@@ -306,7 +319,7 @@ export const en = {
   "settings.tour.start": "Watch the guide again",
   "tour.hero": "Hi, I'm Tik! Once you have tasks, the ONE thing to do now is always here. Start runs the focus timer; with ··· you log time, edit or finish the task.",
   "tour.add": "Tap + to add a task. Hold it down for an urgent task that comes before everything else.",
-  "tour.marks": "Here are all your tasks, the first one to do at the top. The mark next to a task tells you how it is going:",
+  "tour.marks": "Here are all your tasks, the first one to do at the top. The mark next to a task tells you how it is going. Tap it to see whether the task will be finished in time:",
   "tour.plan": "I spread your work over the days so everything is done before its deadline. Tap a day to see its plan; with the pencil you change that day's hours.",
   "tour.settings": "Set your working hours and reminder hour here, and save a backup. You can also watch this guide again.",
   "tour.done": "That's it! Add your first task with + and let's get going.",

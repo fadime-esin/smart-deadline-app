@@ -6,6 +6,7 @@ import { Ring } from "@/components/Ring";
 import { UrgencyMark } from "@/components/UrgencyMark";
 import { useI18n } from "@/i18n";
 import type { PriorityResult } from "@/logic/priority";
+import type { TaskStatus } from "@/logic/status";
 import { fonts, radius, useCategoryColors, useColors } from "@/theme/colors";
 
 interface Props {
@@ -17,6 +18,8 @@ interface Props {
   urgent: boolean;
   /** Missing for completed tasks. */
   priority?: PriorityResult;
+  /** Whether the task will be finished in time, shown when its urgency mark is tapped. */
+  explain?: () => TaskStatus;
   workLeft: number;
   workTotal: number;
   /** True if the estimated time is used up: the row then asks whether the task is finished. */
@@ -39,6 +42,7 @@ export function TaskRow({
   now,
   urgent,
   priority,
+  explain,
   workLeft,
   workTotal,
   usedUp,
@@ -123,7 +127,7 @@ export function TaskRow({
               {f.hoursShort(workLeft)}
             </Text>
           </Ring>
-          <UrgencyMark state={state} urgent={urgent} size={34} />
+          <UrgencyMark state={state} urgent={urgent} size={34} explain={explain} />
         </>
       )}
     </Pressable>
